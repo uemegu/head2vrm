@@ -21,6 +21,8 @@
   h2:first-child { margin-top: 0; }
   .row { display: grid; grid-template-columns: 96px 1fr 30px; gap: 6px; align-items: center; }
   .row span:last-child { text-align: right; color: var(--sub); font-variant-numeric: tabular-nums; }
+  #light-rows .row { grid-template-columns: 70px 1fr 56px; }
+  #light-rows .row span:last-child { white-space: nowrap; }
   input[type=range] { width: 100%; }
   label.chk { display: block; margin: 2px 0; }
   button { background: #33373c; color: var(--fg); border: 1px solid var(--line); border-radius: 5px; padding: 4px 8px; cursor: pointer; }
@@ -36,6 +38,13 @@
   <h2>表示</h2>
   <label class="chk"><input type="checkbox" id="autoblink" checked> 自動でまばたき</label>
   <label class="chk"><input type="checkbox" id="lit"> 光を当てる</label>
+  <div id="light-rows" hidden>
+    <div class="row"><span>光の向き</span><input type="range" id="light-turn" min="-180" max="180" step="1"><span id="light-turn-out"></span></div>
+    <div class="row"><span>光の高さ</span><input type="range" id="light-height" min="-20" max="90" step="1"><span id="light-height-out"></span></div>
+    <div class="row"><span>光の強さ</span><input type="range" id="light-power" min="0" max="3" step="0.05" value="1"><span id="light-power-out"></span></div>
+    <div class="row"><span>光の色</span><input type="range" id="light-warm" min="0" max="1" step="0.05" value="0"><span id="light-warm-out"></span></div>
+    <div style="margin-top:4px"><button id="light-reset">光を元に戻す</button></div>
+  </div>
   <div style="margin-top:6px"><button id="reset">表情をすべて 0 に</button></div>
   <h2>表情（VRM の標準）</h2>
   <div id="presets"></div>
@@ -50,17 +59,69 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { createClosedLid } from './closed-lid.js';
+import { applySkin } from './skin.js';
+import { createEyeCorner } from './eye-corner.js';
+import { createLidBlur } from './lid-blur.js';
+import { createGazeLife } from './gaze-life.js';
 
 const PRESET_LABEL = { aa: 'あ', ih: 'い', ou: 'う', ee: 'え', oh: 'お', blink: 'まばたき', blinkLeft: '左目を閉じる', blinkRight: '右目を閉じる',
   happy: '笑顔', angry: '怒り', sad: '悲しみ', surprised: '驚き', relaxed: '穏やか' };
+// The lit view's tone curve: Khronos Neutral, except that dark colours are darkened in all three channels alike (Neutral takes
+// the smallest channel away there, which leaves shaded skin and dark hair orange).
+THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars_fragment.replace(
+  'vec3 CustomToneMapping( vec3 color ) { return color; }',
+  /* glsl */`vec3 CustomToneMapping( vec3 color ) {
+    const float StartCompression = 0.8 - 0.04;
+    const float Desaturation = 0.15;
+    color *= toneMappingExposure;
+    float level = max( dot( color, vec3( 0.2126, 0.7152, 0.0722 ) ), 1e-5 );
+    color *= 1.0 - 0.04 / ( level + 0.1 );
+    float peak = max( color.r, max( color.g, color.b ) );
+    if ( peak < StartCompression ) return color;
+    float d = 1. - StartCompression;
+    float newPeak = 1. - d * d / ( peak + d - StartCompression );
+    color *= newPeak / peak;
+    float g = 1. - 1. / ( Desaturation * ( peak - newPeak ) + 1. );
+    return mix( color, vec3( newPeak ), g );
+  }`,
+);
 const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setPixelRatio(Math.min(devicePixelRatio, +new URLSearchParams(location.search).get('pr') || 2));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 document.body.prepend(renderer.domElement);
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x1d1f22);
-scene.add(new THREE.HemisphereLight(0xffffff, 0x404048, 1.6));
-const key = new THREE.DirectionalLight(0xffffff, 1.8); key.position.set(0.6, 1.2, 1.5); scene.add(key);
+// The lit view: a portrait studio (a large soft box above the front, a neutral fill on the right, a dark floor, so that the
+// shade under the chin and nose stays) and one sun, which casts shadows and can be moved.
+const studioEnv = (() => {
+  const s = new THREE.Scene();
+  s.background = new THREE.Color().setRGB(0.56, 0.56, 0.58, THREE.LinearSRGBColorSpace);
+  const box = (c, w, h, pos) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(...c, THREE.LinearSRGBColorSpace), side: THREE.DoubleSide }));
+    m.position.set(...pos); m.lookAt(0, 1.2, 0); s.add(m);
+  };
+  box([1.48, 1.45, 1.42], 6, 4, [-1.4, 3.8, 3.6]);
+  box([0.82, 0.83, 0.86], 5, 4, [3.5, 2.0, 1.8]);
+  box([0.20, 0.20, 0.21], 10, 10, [0, -2.5, 0]);
+  return new THREE.PMREMGenerator(renderer).fromScene(s, 0.04).texture;
+})();
+const SUN_POWER = 2.32, SUN_HOME = { turn: -30, height: 26 };   // from the viewer's upper left, as the soft box
+const sun = new THREE.DirectionalLight(0xffffff, SUN_POWER);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+// the shadow map spans the whole figure: over the head alone it was so sharp that the gaps between the hair's strands threw
+// stripes down the face
+Object.assign(sun.shadow.camera, { left: -1, right: 1, top: 1, bottom: -1, near: 0.5, far: 6 });
+sun.target.position.set(0, 0.8, 0);
+sun.shadow.bias = -0.0003;
+sun.shadow.normalBias = 0.01;
+scene.add(sun, sun.target);
+// the plain view's lights: only the cornea (which keeps its own material there) answers them, with its catchlight
+const plainLights = [new THREE.HemisphereLight(0xffffff, 0x404048, 1.6), new THREE.DirectionalLight(0xffffff, 1.8)];
+plainLights[1].position.set(0.6, 1.2, 1.5);
+scene.add(...plainLights);
 const camera = new THREE.PerspectiveCamera(25, 1, 0.01, 50);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
@@ -70,6 +131,7 @@ addEventListener('resize', resize); resize();
 
 let envTex = null;
 const roomEnv = () => envTex ??= new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+let eyeFilm = null, lidStrip = null, gaze = null, filmWait = 0;   // the eyes' finishing in the lit view, and their small resting movements
 let vrm = null, closedLid = null, values = {}, blinkT = 3, blinkPhase = -1;
 const $ = (id) => document.getElementById(id);
 
@@ -86,7 +148,7 @@ async function open(url) {
   $('msg').textContent = '読み込み中…';
   const loader = new GLTFLoader(); loader.register((p) => new VRMLoaderPlugin(p));
   const gltf = await loader.loadAsync(url);
-  if (vrm) { scene.remove(vrm.scene); VRMUtils.deepDispose(vrm.scene); }
+  if (vrm) { eyeFilm?.dispose(); lidStrip?.dispose(); eyeFilm = lidStrip = null; scene.remove(vrm.scene); VRMUtils.deepDispose(vrm.scene); }
   vrm = gltf.userData.vrm;
   VRMUtils.rotateVRM0(vrm);
   scene.add(vrm.scene);
@@ -101,6 +163,11 @@ async function open(url) {
   vrm.scene.updateMatrixWorld(true);
   const c = vrm.humanoid.getNormalizedBoneNode('head').getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 0.07, 0));
   controls.target.copy(c); camera.position.set(c.x, c.y, c.z + 0.9); controls.update();
+  // the lit view: the skin's answer to light, the sun on the head, shadows (not on the eyeballs: the lids' shadow-map edge flickers there)
+  applySkin(vrm.scene);
+  gaze = createGazeLife(vrm, THREE);
+  placeLight();
+  vrm.scene.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = !/high-poly/i.test(o.name); } });
   // sliders
   values = {}; $('presets').innerHTML = ''; $('arkit').innerHTML = '';
   const em = vrm.expressionManager;
@@ -108,7 +175,7 @@ async function open(url) {
   for (const e of em.customExpressions ?? []) slider($('arkit'), e.expressionName, e.expressionName);
   // the closed lids' cleaned skin (NAME-closedlid.json beside the model, made by make_face.sh), always on when present
   closedLid = typeof url === 'string' && !url.startsWith('blob:') ? await createClosedLid(vrm, new URL(url, location.href).href).catch(() => null) : null;
-  plainSaved = new Map(); applyPlain(!$('lit').checked);
+  plainSaved = new Map(); applyLit();
   $('msg').textContent = `${vrm.meta?.name ?? ''}　ドラッグで回す・ホイールで寄る`;
 }
 
@@ -130,9 +197,60 @@ function applyPlain(on) {
     }
   });
 }
-$('lit').onchange = () => applyPlain(!$('lit').checked);
+function applyLit() {
+  const lit = $('lit').checked;
+  applyPlain(!lit);
+  scene.environment = lit ? studioEnv : null;
+  scene.environmentIntensity = 0.76;
+  sun.visible = lit;
+  for (const l of plainLights) l.visible = !lit;
+  renderer.toneMapping = lit ? THREE.CustomToneMapping : THREE.NoToneMapping;   // the plain view shows the texture's own colours
+  $('light-rows').hidden = !lit;
+  // the lit view's eye finishing: a pink film in the inner corners, the lids' contact shade, a softened lower-lid edge.
+  // Built a few frames after the lit view comes on (the lids open and in place), dropped with it.
+  eyeFilm?.dispose(); lidStrip?.dispose(); eyeFilm = lidStrip = null;
+  filmWait = lit && vrm ? 3 : 0;
+}
+$('lit').onchange = applyLit;
+
+// The sun: degrees to the side (0 = from straight in front, + = from the viewer's right) and up, its strength, its colour
+// (white to the warm of a household bulb)
+const WHITE = new THREE.Color(1, 1, 1), WARM = new THREE.Color().setRGB(1.0, 0.62, 0.36, THREE.LinearSRGBColorSpace);
+function placeLight() {
+  const turn = THREE.MathUtils.degToRad(+$('light-turn').value), up = THREE.MathUtils.degToRad(+$('light-height').value);
+  sun.position.set(Math.sin(turn) * Math.cos(up), Math.sin(up), Math.cos(turn) * Math.cos(up)).multiplyScalar(2.56).add(sun.target.position);
+  sun.intensity = SUN_POWER * +$('light-power').value;
+  sun.color.copy(WHITE).lerp(WARM, +$('light-warm').value);
+  const t = +$('light-turn').value, w = +$('light-warm').value;
+  $('light-turn-out').textContent = `${t < 0 ? '左' : t > 0 ? '右' : ''}${Math.abs(t)}°`;
+  $('light-height-out').textContent = `${$('light-height').value}°`;
+  $('light-power-out').textContent = `${Math.round(+$('light-power').value * 100)}%`;
+  $('light-warm-out').textContent = w < 0.15 ? '白' : w < 0.65 ? '黄み' : '暖色';
+}
+function resetLight() {
+  $('light-turn').value = SUN_HOME.turn; $('light-height').value = SUN_HOME.height; $('light-power').value = 1; $('light-warm').value = 0;
+  placeLight();
+}
+for (const id of ['light-turn', 'light-height', 'light-power', 'light-warm']) $(id).oninput = placeLight;
+$('light-reset').onclick = resetLight;
+resetLight();
 
 $('reset').onclick = () => { values = {}; document.querySelectorAll('#panel input[type=range]').forEach((i) => { i.value = 0; i.nextElementSibling.textContent = '0'; }); };
+
+// Lashes with Follow keys: while the lid lowers they ride on its edge whole (the Follow key), and only in the second
+// half of a blink the blink key sinks them into the closed lid.
+function splitLashes() {
+  vrm.scene.traverse((o) => {
+    const keys = o.morphTargetDictionary;
+    if (!o.isMesh || !keys || keys.eyeBlinkLeftFollow === undefined) return;
+    for (const k of ['eyeBlinkLeft', 'eyeBlinkRight']) {
+      const w = o.morphTargetInfluences[keys[k]];
+      const sink = w <= 0.5 ? 0 : (w - 0.5) / 0.5;
+      o.morphTargetInfluences[keys[k]] = sink;
+      o.morphTargetInfluences[keys[k + 'Follow']] = w - sink;
+    }
+  });
+}
 
 const clock = new THREE.Clock();
 renderer.setAnimationLoop(() => {
@@ -147,11 +265,19 @@ renderer.setAnimationLoop(() => {
       if (blinkPhase >= 0) { blinkPhase += dt / 0.15; em.setValue('blink', Math.sin(Math.min(blinkPhase, 1) * Math.PI));
         if (blinkPhase >= 1) { blinkPhase = -1; blinkT = 2 + Math.random() * 3; } }
     }
+    gaze?.apply(em, values, dt, $('autoblink').checked);   // with the automatic blink, the eyes' small resting movements too
     if (vrm.lookAt) lookTarget.position.copy(camera.position);   // the eyes on the viewer (following the mouse was dropped: the gaze keys gave only left or right)
     vrm.update(dt);
+    splitLashes();
     if (closedLid) closedLid.update();
+    eyeFilm?.update(); lidStrip?.update();
   }
   renderer.render(scene, camera);
+  if (filmWait > 0 && --filmWait === 0 && vrm) {
+    const em = vrm.expressionManager;
+    if (['blink', 'blinkLeft', 'blinkRight'].some((n) => (em.getValue(n) ?? 0) > 0.05)) filmWait = 2;
+    else { eyeFilm = createEyeCorner(vrm, scene); lidStrip = createLidBlur(vrm, scene, renderer); }
+  }
 });
 
 addEventListener('dragover', (e) => { e.preventDefault(); $('drop').style.display = 'flex'; });

@@ -23,6 +23,10 @@ export BASE=${BASE:-base_asian}   # 素体：base_asian（女性）か base_male
 [ "$BASE" = base_male ] && export BASE_SKIN=${BASE_SKIN:-young_asian_male/young_lightskinned_male_diffuse3.png}
 [ -n "$BASE_SKIN" ] && export BASE_SKIN
 O=$P/out; q() { grep -E "$1" || true; }
+# 仕上げ（FINISH=0 で外す）：見本の顔（tools/finish/ref）の目・まつ毛・歯と舌・肌のつや・閉じたまぶたの肌を移し、まばたきと唇を
+# なめらかにし、まぶたの縁を細かくし、下まぶたの縁に粘膜を描く。まつ毛は立体、唇は元のモデルの色のままで作る
+FINISH=${FINISH:-1}
+if [ "$FINISH" != 0 ]; then LASHES=${LASHES:-3d}; LIPS=${LIPS:-keep}; fi
 cd "$T"
 
 if [ -z "$SKIP_RUN" ]; then
@@ -105,9 +109,19 @@ if [ -n "$HEAD_ONLY" ]; then   # 首で切った頭だけ（体・服・靴を�
 fi
 NO_HAIR=1 LOOKAT_EXPR=1 VRM_NAME=${VRM_NAME:-$NAME} VRM_AUTHOR=${VRM_AUTHOR:-unknown} ROUGHNESS=$O/roughness_4k.png \
   $B --background "$FINAL" --python export_vrm.py -- "$P/$NAME.vrm" 2>&1 | q "^EXPORT|^LOOKAT|rror|Traceback"
+if [ "$FINISH" != 0 ]; then
+  echo "== 仕上げ：目・まつ毛・口の中・つや・まぶた"
+  FD=$F/tools/finish
+  LIP_MASK=$( [ -f "$O/mouthfit/lip_mask.npy" ] && echo "$O/mouthfit/lip_mask.npy" ) \
+    $PY $FD/finish.py $FD/ref "$P/$NAME.vrm" "$O/finish1.vrm" | q "^(BLINK|LASHES|LIP|CLOSED)|rror|Traceback"
+  $PY $FD/subdivide_eyelids.py "$O/finish1.vrm" "$O/finish2.vrm" | q "rror|Traceback"
+  $PY $FD/waterline.py "$O/finish2.vrm" "$P/$NAME.vrm" | q "rror|Traceback"
+  rm -f "$P/$NAME-closedlid.json" "$P/$NAME-closedlid.png"   # 閉じたまぶたの肌は VRM に入ったので、付属のビューア用の補正は使わない
+else
 # 閉じたまぶたの肌の補正（描かれたまつ毛の先を消した肌。付属のビューアが目の閉じ具合に合わせて混ぜる。VRM はこれなしで完結）
 $B --background "$O/face_only.blend" --python $PL/closed_lid_vis.py -- "$O/closedlid" 2>&1 | q "rror|Traceback"
 .venv/bin/python $PL/closed_lid_patch.py "$O" "$O/skin_nolash.png" "$P" $NAME-closedlid 2>&1 | q "^CLOSED_PATCH|rror"
+fi
 )
 ls -la "$P/$NAME.vrm"
 echo "できました：$P/$NAME.vrm（確認は viewer/index.html。比較画像は $O/render_e0/cmp_*.jpg）"

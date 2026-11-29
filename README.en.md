@@ -97,9 +97,9 @@ You can inspect the generated VRM with the bundled viewer (requires an internet 
 python3 -m http.server 5203 --bind 127.0.0.1
 ```
 
-Open `http://localhost:5203/viewer/?model=../work/myface/myface.vrm` in your browser. You can also drag and drop a VRM file onto the page. Use the expression sliders to test blinking and lip-sync. By default, textures are shown unlit to match the input model's colors; toggle **"光を当てる" (Lit)** in the panel to switch to lit rendering.
+Open `http://localhost:5203/viewer/?model=../work/myface/myface.vrm` in your browser. You can also drag and drop a VRM file onto the page. Use the expression sliders to test blinking and lip-sync. By default, textures are shown unlit to match the input model's colors; toggle **"光を当てる" (Lit)** in the panel to switch to lit rendering. In lit mode you can change the light's direction, height, strength and colour to check the face under different lighting. The soft, slightly warm shadows on the skin come from this viewer's rendering; other apps show the model with their own rendering.
 
-When opened via the `?model=...` URL parameter, the viewer also applies a closed-eyelid texture patch (`myface-closedlid.png` and `.json` saved next to the VRM) for cleaner closed eyelids. This patch is not used on drag-and-drop or in external apps, though the VRM itself works standalone.
+In lit mode the viewer also draws a pink film in the inner eye corners, a soft shade where the lids meet the eyes and a softened lower-lid edge, and while "自動でまばたき" (auto blink) is on the eyes make small resting movements. These belong to this viewer only. For a VRM built with `FINISH=0`, opening it via `?model=...` applies a closed-eyelid texture patch (`myface-closedlid.png` and `.json` next to the VRM).
 
 ## Additional Settings (`face.env`)
 
@@ -109,7 +109,8 @@ When opened via the `?model=...` URL parameter, the viewer also applies a closed
 | `HEAD_ONLY` | *(unset)* | Any non-empty value (e.g., `1`) removes the body and clothes to export a head-only VRM (omit the line to disable) |
 | `UP_RAISE` | `0` | Pixels to raise the center of the upper eyelid contour |
 | `HAIR_SPRING` | `12` | Number of spring bone chains for hair physics (`0` disables swaying) |
-| `LIPS` | `paint` | Set to `keep` to preserve the input model's original lip colors |
+| `FINISH` | `1` | Finishing: 3D eyelashes, mouth interior shading, per-region skin gloss, closed-eyelid skin, smooth blinks, finer eyelid rims, and the lower lid's wet rim. `0` disables it |
+| `LIPS` | `keep` (`paint` with `FINISH=0`) | `paint` repaints the lips with drawn gloss; `keep` preserves the input model's lip colors |
 | `CORNEA` | `1` | Set to `0` to disable the glossy transmissive cornea material |
 | `VRM_AUTHOR` | `unknown` | Author name written into the VRM metadata |
 
@@ -118,7 +119,6 @@ When opened via the `?model=...` URL parameter, the viewer also applies a closed
 - On `"aa"` and `"oh"` mouth shapes, the tongue may appear to protrude slightly.
 - The VRM is saved in a T-pose with arms raised horizontally, which can make the shoulders bulge next to the neck (the bundled viewer lowers the arms for display).
 - Skin tone may differ slightly between the face and body at the neck seam.
-- Eyelid skin may appear slightly faceted when the eyes are closed.
 - The glossy eye surface uses the glTF transmission extension (`KHR_materials_transmission`). In apps that do not support it, the eyes may look whitish; set `CORNEA=0` in `face.env` and re-export if this happens.
 - Only the single mesh detected as hair is grafted. Multiple hair parts or accessories such as hairpins are not transferred (blonde, white, or skin-toned hair may also be missed by automatic detection).
 - Tested on macOS only.
