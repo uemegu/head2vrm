@@ -80,6 +80,7 @@ Your input 3D head model (GLB) must meet the following prerequisites:
 4. **Pause 1 — Eyelid contour check.** Open `work/myface/out/lidfit/check.jpg` and `check_corners.jpg` to confirm the orange lines sit on the eye margins. If they look good, run the approval command printed on screen and re-run the command from step 3. If they are misaligned, see "Adjusting misaligned lines" below.
 5. **Pause 2 — Mouth contour check.** Open `work/myface/out/mouthfit/check.jpg` and confirm the lines follow the lip outline and seam. If they look good, run the printed approval command and re-run step 3.
 6. Your avatar is exported to `work/myface/myface.vrm`.
+7. **After the VRM is written, the script stops once more to ask about fine skin detail.** `work/myface/out/skin/check.jpg` shows the face before (left) and after (right) from the same cameras under the same light. The step adds skin texture, pores and fine colour variation to the face, so lit skin no longer looks flat. To take it: `echo yes > work/myface/skin_choice && SKIN_ONLY=1 ./make_face.sh work/myface`. To leave it out: `echo no > work/myface/skin_choice` (both commands are printed). Without it the VRM is usable as it is. With it the VRM grows by about 30 MB.
 
 ### Adjusting Misaligned Lines
 

@@ -13,9 +13,11 @@ description: 頭の 3D モデル（GLB）から、目・口・表情が動く VR
 3. 作業フォルダ（`work/<名前>/`）に `face.env` を作る（`face.env.example` から）。手順のスクリプトを作業フォルダへコピーしない。人ごとに違うのは `face.env`・`corner_adjust.txt`・承認のファイルだけ。直しや新しい段は `make_face.sh` か `tools/` に入れる。
 
 ## 1. 実行と、人の確認（勝手に承認しない）
-- `./make_face.sh work/<名前>` は 2〜3 分。2 回、exit 3 で止まる。
+- `./make_face.sh work/<名前>` は 2〜3 分。線の確認で 2 回、最後に肌の模様の確認で 1 回、exit 3 で止まる。
 - **まぶたの線**（`out/lidfit/check.jpg`、`check_corners.jpg`）と **口の線**（`out/mouthfit/check.jpg`）は、画像をユーザーに見せて、正しいか聞いてから承認する。自分で `md5 -q … > approved` を書いて先へ進まない。数値が合っていても、見た目の線が目の縁・唇の合わせ目に乗っていなければ承認しない。
 - 目頭・目尻のずれはユーザーと相談して `corner_adjust.txt`（`目 inner|outer DX DY`、目 0＝画面の左）で、上まぶた全体の高さは `UP_RAISE` で直す。直したら再実行して、新しい確認画像をまた見せる。
+
+- **肌の細かい模様**：VRM ができたあと、3 回目の exit 3 で止まる。`out/skin/check.jpg`（左が入れる前、右が入れた後）をユーザーに見せて、入れるかどうかを聞く。自分で `skin_choice` を書かない。答えをもらったら表示されたコマンドを実行する（入れる：`echo yes > …/skin_choice && SKIN_ONLY=1 ./make_face.sh …`、入れない：`echo no > …/skin_choice`）。比較画像の目が白く写るのは比較用の描画の都合で、VRM の目は変わっていない。
 
 ## 2. 完成を報告する前に確かめること
 「成功」のログだけで完成と言わない。`viewer/`（`python3 -m http.server 5203 --bind 127.0.0.1` → `/viewer/?model=../work/<名前>/<名前>.vrm`）で実際に見て、画像を添えて報告する。

@@ -1,0 +1,15 @@
+{
+ "dots": 2.939,
+ "dot_keep": 0.058,
+ "dot_rad": 1.044,
+ "lines": 1.106,
+ "line_w": 0.244,
+ "bumps": 1.994,
+ "bump_keep": 0.136,
+ "bump_rad": 0.896,
+ "grain": 0.403,
+ "cavity": 0.015,
+ "blood": 0.305,
+ "pigm": 0.33,
+ "rims": 2.487
+}

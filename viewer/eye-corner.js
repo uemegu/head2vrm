@@ -39,7 +39,7 @@ export function createEyeCorner(vrm, scene) {
   let skin = null, eyes = null;
   vrm.scene.traverse((o) => {
     if (!o.isMesh) return;
-    if (o.name === 'Human') skin = o;
+    if (o.name === 'Human' || o.parent?.name === 'Human') skin = o;   // a face on its own maps: the mesh has two parts under a group; the last is the face, and it shares the vertices
     else if (/high-poly/i.test(o.name)) eyes = o;
   });
   const head = vrm.humanoid.getRawBoneNode('head');

@@ -160,9 +160,13 @@ function skinMaterial(m, pores, geometry) {
   }
   const chunk = skinChunk();
   const repeat = poreRepeat(geometry, 18);
-  p.normalMap = pores.clone();
-  p.normalMap.repeat.set(repeat, repeat);
-  p.normalScale = new THREE.Vector2(0.18, 0.18);
+  if (m.normalMap) {   // the model carries its own skin relief (tools/skin): keep it, no tiled pores on top
+    p.normalMap = m.normalMap; p.normalScale = m.normalScale.clone();
+  } else {
+    p.normalMap = pores.clone();
+    p.normalMap.repeat.set(repeat, repeat);
+    p.normalScale = new THREE.Vector2(0.18, 0.18);
+  }
   if (m.roughnessMap) p.roughness = 1.0;   // the model's own map decides the gloss
   p.specularIntensity = 0.38;
   p.sheen = 0.28;

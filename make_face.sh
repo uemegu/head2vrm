@@ -7,7 +7,8 @@
 #   SKIP_RUN=1 ./make_face.sh <作業フォルダ>   合わせ直しを飛ばし、色の仕上げから（線の承認や合わせはそのまま）
 #
 # 途中で 2 回、人の確認で止まる（exit 3）：まぶたの線と口の線。表示される画像を見て、正しければ表示されたコマンドで承認し、
-# もう一度同じコマンドを実行する。
+# もう一度同じコマンドを実行する。VRM ができたあと、最後にもう 1 回止まる：肌の細かい模様を入れるかどうか（入れる前後の比較画像を
+# 見て、表示されたコマンドで「入れる」か「入れない」を決める。SKIN=0 で聞かない）。
 #
 # 出力：作業フォルダ/<NAME>.vrm、<NAME>-closedlid.png/.json（閉じたまぶたの肌の補正。付属のビューア用）
 #       作業フォルダ/out/render_e0/cmp_*.jpg（元のモデルと並べた比較）
@@ -23,6 +24,8 @@ export BASE=${BASE:-base_asian}   # 素体：base_asian（女性）か base_male
 [ "$BASE" = base_male ] && export BASE_SKIN=${BASE_SKIN:-young_asian_male/young_lightskinned_male_diffuse3.png}
 [ -n "$BASE_SKIN" ] && export BASE_SKIN
 O=$P/out; q() { grep -E "$1" || true; }
+# 肌の細かい模様（SKIN=0 で外す）：最後に候補を作り、入れる前後の比較画像を出して止まる。入れるかどうかは人が決める（tools/skin/skin_step.sh）
+if [ -n "$SKIN_ONLY" ]; then PY=$PY NAME=$NAME exec "$F/tools/skin/skin_step.sh" "$P"; fi
 # 仕上げ（FINISH=0 で外す）：見本の顔（tools/finish/ref）の目・まつ毛・歯と舌・肌のつや・閉じたまぶたの肌を移し、まばたきと唇を
 # なめらかにし、まぶたの縁を細かくし、下まぶたの縁に粘膜を描く。まつ毛は立体、唇は元のモデルの色のままで作る
 FINISH=${FINISH:-1}
@@ -124,4 +127,6 @@ $B --background "$O/face_only.blend" --python $PL/closed_lid_vis.py -- "$O/close
 fi
 )
 ls -la "$P/$NAME.vrm"
+cp "$P/$NAME.vrm" "$O/plain.vrm"
 echo "できました：$P/$NAME.vrm（確認は viewer/index.html。比較画像は $O/render_e0/cmp_*.jpg）"
+[ "${SKIN:-1}" = 0 ] || PY=$PY NAME=$NAME "$F/tools/skin/skin_step.sh" "$P"

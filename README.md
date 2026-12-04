@@ -80,6 +80,7 @@ cd head2vrm
 4. **まぶたの線の確認で止まります。** `work/myface/out/lidfit/check.jpg` と `check_corners.jpg` を開き、オレンジの線が目の縁に乗っているかを確認します。問題なければ、画面に表示された承認コマンドを実行し、手順 3 のコマンドをもう一度実行します。ずれているときは、下の「線がずれているとき」を参照してください。
 5. **口の線の確認で止まります。** `work/myface/out/mouthfit/check.jpg` を見て、線が唇の縁と合わせ目に乗っていれば、同じように画面に表示されたコマンドで承認し、もう一度実行します。
 6. `work/myface/myface.vrm` ができあがります。
+7. **VRM ができたあと、肌の細かい模様を入れるかどうかで止まります。** `work/myface/out/skin/check.jpg` に、入れる前（左）と入れた後（右）を同じ角度・同じ光で並べた画像が出ます。肌理・毛穴・細かい色むらが顔に足され、光を当てたときに肌がのっぺりしなくなります。入れるなら `echo yes > work/myface/skin_choice && SKIN_ONLY=1 ./make_face.sh work/myface`、入れないなら `echo no > work/myface/skin_choice`（どちらも画面に表示されます）。入れない場合、VRM はそのまま使えます。入れると VRM は 30MB ほど大きくなります。
 
 ### 線がずれているとき
 
