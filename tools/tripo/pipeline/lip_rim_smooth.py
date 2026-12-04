@@ -59,7 +59,8 @@ for name in ('rowU', 'rowL'):
     rows[name] = (q, [tree.query_ball_point(x, 2e-5) for x in q])
 # the lips' outer edges (where lip meets skin), upper and lower: their vertices from the lip mask (in the texture), ordered across
 # the mouth; on the vowels they are evened by place across (a Gaussian of OUT_SIGMA mm) and mirrored like the rows
-OUT = os.environ.get('RIM_OUT', '0') == '1'   # off: the lip-skin border runs across triangles here (a staircase), not along edges; OUT_SIGMA = float(os.environ.get('OUT_SIGMA', 2.0)) / 1000
+OUT = os.environ.get('RIM_OUT', '0') == '1'   # off: the lip-skin border runs across triangles here (a staircase), not along edges
+OUT_SIGMA = float(os.environ.get('OUT_SIGMA', 2.0)) / 1000
 outer = {}
 if OUT:
     Mlip = np.load(f'{O}/mouthfit/lip_mask.npy') > 0.5

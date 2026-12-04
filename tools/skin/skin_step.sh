@@ -15,8 +15,10 @@ if [ "$CHOICE" = no ]; then echo "肌の模様：入れない（$P/skin_choice�
 mkdir -p "$O"
 if [ "$O/skin.vrm" -nt "$PLAIN" ]; then echo "== 肌の模様：作ってある候補を使う"; else
 echo "== 肌の模様：候補を作る"
-"$PY" "$D/skin_micro.py" "$PLAIN" "$O/skin.vrm" --face "${SKIN_SIZE:-4096}" --seed "${SKIN_SEED:-1}" \
+rm -f "$O/skin.vrm" "$O/skin.tmp.vrm"   # 前の顔の候補を残さない（作れなかったときに古い候補を使わない）
+"$PY" "$D/skin_micro.py" "$PLAIN" "$O/skin.tmp.vrm" --face "${SKIN_SIZE:-4096}" --seed "${SKIN_SEED:-1}" \
   --fit "$D/fit/cheekL.json,$D/fit/cheekR.json,$D/fit/forehead.json" | grep -E "texel|wrote|rror|Traceback" || true
+[ -f "$O/skin.tmp.vrm" ] && mv "$O/skin.tmp.vrm" "$O/skin.vrm"
 fi
 [ -f "$O/skin.vrm" ] || { echo "肌の模様：作れませんでした"; exit 1; }
 if [ "$CHOICE" = yes ]; then cp "$O/skin.vrm" "$P/$NAME.vrm"; echo "肌の模様：入れました（入れる前は $PLAIN）"; exit 0; fi
