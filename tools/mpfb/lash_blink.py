@@ -15,7 +15,8 @@ from mathutils import Vector
 
 out = sys.argv[sys.argv.index('--') + 1]
 LOWER_KEEP = 0.2
-CLOSED_SINK = float(os.environ.get('CLOSED_SINK', 0.3))   # closed upper lashes: sunk this share of the way to the eye centre
+CLOSED_SINK = float(os.environ.get('CLOSED_SINK', 0.3))
+FOLD = float(os.environ.get('CLOSED_FOLD', 0))   # >0: closed upper lashes hang down (their rise flipped, scaled by this)   # closed upper lashes: sunk this share of the way to the eye centre
 BLINK = ('blink_l', 'blink_r', 'eyeBlinkLeft', 'eyeBlinkRight')
 body = bpy.data.objects['Human']
 lash = next(o for o in bpy.data.objects if o.type == 'MESH' and 'eyelash' in o.name)
@@ -78,12 +79,15 @@ for name in BLINK:
         root = moved[ea] + (moved[eb] - moved[ea]) * t
         off = lash_rest[i] - loc
         c = centres[1 if loc.x > 0 else -1]
-        if loc.z > c.z:   # upper lash
+        if loc.z > c.z or (lash_rest[i] - loc).z > 0.0002:   # upper lash
             # Closed, the upper lashes go inside the closed lid (CLOSED_SINK of the way from the margin to the eye's
             # centre). Every way of laying the flat MPFB cards on the closed lid showed somewhere: mirrored or folded
             # onto the margin they lie flat, and the closed margin spreads out front to back, so from above the
             # squeezed strands read as a striped band; hung down, they read as a curtain with a gap from the front.
             off = (c - root) * CLOSED_SINK
+            if FOLD:   # thin grown lashes: hung down from the closed margin, curl kept (up/down flipped)
+                o0 = lash_rest[i] - loc
+                off = Vector((o0.x, o0.y, -abs(o0.z) * FOLD))
         else:            # lower lash: mostly tucked under the closed lid
             off = off * LOWER_KEEP
         d.co = from_body @ (root + off)

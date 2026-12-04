@@ -42,19 +42,20 @@ tgt = (s * (R @ np.load(f'{out}/lm3d.npy')[:468].T)).T + t
 c = np.load(corr)
 co0, trip, bary, ids = c['co'], c['trip'], c['bary'], c['ids']
 warped = co0 + smoothstep(co0[:, 2], float(w['z_lo']), float(w['z_hi']))[:, None] * phi(co0, w['centers'], float(w['sigma'])) @ w['W']
-pts = tgt.copy()
+pts = tgt.copy(); on_mesh = np.full_like(tgt, np.nan)
 for k, i in enumerate(ids):
     if i < 468:
-        p = (warped[trip[k]] * bary[k][:, None]).sum(0)
-        if np.linalg.norm(p - tgt[i]) < 0.008:
+        p = (warped[trip[k]] * bary[k][:, None]).sum(0); on_mesh[i] = p
+        if np.isnan(tgt[i, 0]) or np.linalg.norm(p - tgt[i]) < 0.008:   # a landmark whose ray missed input (NaN): the fitted mesh's own point
             pts[i] = p
 good = ~np.isnan(pts[:, 0])
 to_base = RBFInterpolator(px[good], pts[good][:, [0, 2]], kernel='thin_plate_spline', smoothing=1e-5, neighbors=120)
-# SEAM_TGT=1: the lid and lip rings aim at the input head's own 3D landmarks. Without it, a landmark within 8 mm of the warped mesh
-# is replaced by the mesh's own point, so the margins stay where the fit left them (on one test head: lip middle 2 mm high, corners 2-3 mm
-# low, a flat mouth instead of the input's smile).
+# SEAM_TGT=1: the lid and lip rings aim at the input's own 3D landmarks. Without it, a landmark within 8 mm of the warped mesh
+# is replaced by the mesh's own point, so the margins stay where the fit left them.
 if os.environ.get('SEAM_TGT'):
-    pts = tgt.copy()
+    # landmark 13 (the upper lip's inner middle) missed the input's surface and was NaN, and the NaN went into the
+    # lip ring and on through every later fit as NaN vertices; such a landmark takes the fitted mesh's own point
+    pts = np.where(np.isnan(tgt[:, :1]), on_mesh, tgt)
 
 u = np.load(f'{out}/uvmesh.npz')
 V, tv, tuv = u['co'], u['tv'], u['tuv']
@@ -133,8 +134,7 @@ for name, uvb, rings, reach in (
     if upper_t[0, 0] > upper_t[-1, 0]:
         upper_t, lower_t = upper_t[::-1], lower_t[::-1]
     if name != 'lips' and os.environ.get('SEAM_EYE_NPZ'):
-        # the lid margins' targets given directly (an external fitting loop: the input's painted opening, measured on a close render and
-        # corrected by what the mesh shows): polylines in (x, z), ascending x, keyed by the eye's side
+        # the lid margins' targets given directly: polylines in (x, z), ascending x, keyed by the eye's side
         E_ = np.load(os.environ['SEAM_EYE_NPZ'])
         side_ = 'pos' if upper_t[:, 0].mean() > 0 else 'neg'
         for key_, ring_ in (('upper', 'u'), ('lower', 'l')):
@@ -146,7 +146,7 @@ for name, uvb, rings, reach in (
                 upper_t = new_
             else:
                 lower_t = new_
-    if name != 'lips' and os.environ.get('EYE_OPEN'):         # the upper lid's arch above the corners' line, raised (the input head's eye can be smaller than its portrait's)
+    if name != 'lips' and os.environ.get('EYE_OPEN'):         # the upper lid's arch above the corners' line, raised (an input eye can be smaller than its portrait's)
         chord = np.interp(upper_t[:, 0], upper_t[[0, -1], 0], upper_t[[0, -1], 2])
         upper_t[:, 2] = chord + (upper_t[:, 2] - chord) * float(os.environ['EYE_OPEN'])
         chord = np.interp(lower_t[:, 0], lower_t[[0, -1], 0], lower_t[[0, -1], 2])
@@ -171,7 +171,7 @@ for name, uvb, rings, reach in (
         # the mouth's corners stay on the mesh and the painted seam comes to them (seam.npz's pins, read by face_paint.py): moving a corner to the
         # landmarks' uneven height folded the skin beside it
         # SEAM_CORNERS=1: the corners go to the landmarks too (a plain input head: its own landmarks, no portrait's uneven
-        # ones). On one test head the fit left the mesh corners ~2 mm below the input's, and pinning the seam's ends there flattened its smile.
+        # ones).
         for ring, path in ((upper_t, up), (lower_t, lo)):
             if os.environ.get('SEAM_CORNERS'):
                 break

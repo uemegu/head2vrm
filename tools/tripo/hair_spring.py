@@ -160,6 +160,22 @@ cols = [c['w'] for c in chains]
 head_w = sum(w[:, 0] for w in cols)
 if MODE.startswith('updo'):     # every chain's head column already says "the rest stays on the head"
     head_w = np.min(np.stack([w[:, 0] for w in cols]), 0)
+# PIN: hair lying on the skin does not swing. The joints sit INSET inside the hair surface, so where short hair lies
+# on the nape they are inside the skin: gravity swung the low back hair into the neck and the nape's skin showed through (a flat dark
+# patch). A vertex within PIN_NEAR mm of the skin stays on the head bone, fully free from PIN_FAR mm
+import os
+if os.environ.get('PIN', '0') == '1':
+    from mathutils.bvhtree import BVHTree
+    human = bpy.data.objects['Human']; dg = bpy.context.evaluated_depsgraph_get(); hm_ = human.evaluated_get(dg).to_mesh()
+    skin_bvh = BVHTree.FromPolygons([human.matrix_world @ v.co for v in hm_.vertices], [p.vertices[:] for p in hm_.polygons])
+    PN, PF = float(os.environ.get('PIN_NEAR', 4)) / 1000, float(os.environ.get('PIN_FAR', 12)) / 1000
+    dist = np.array([(skin_bvh.find_nearest(Vector(x), 0.1)[3] or 0.1) for x in co])
+    pin = np.clip((dist - PN) / (PF - PN), 0, 1)
+    swing = sum(w[:, 1:].sum(1) for w in cols)
+    head_w = head_w + swing * (1 - pin)
+    for c in chains: c['w'][:, 1:] *= pin[:, None]
+    cols = [c['w'] for c in chains]
+    print('SPRING pinned to the head: %d vertices on the skin (of %d)' % (int((pin < 0.5).sum()), nv))
 total = head_w + sum(w[:, 1:].sum(1) for w in cols)
 for vg in list(hair.vertex_groups):
     hair.vertex_groups.remove(vg)

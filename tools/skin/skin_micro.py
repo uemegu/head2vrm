@@ -1,6 +1,6 @@
 """Skin micro-structure made by rule, baked into a VRM's own skin maps (no viewer-side shader, so any app shows it).
 
-  python skin_micro.py in.vrm out.vrm --face 4096 --fit fit/cheekL.json,fit/cheekR.json,fit/forehead.json
+  uv run --no-project --with numpy --with pillow --with scipy python skin_micro.py in.vrm out.vrm [--seed 1] [--debug dir]
 
 What it makes, for the head's texels of the body material (material 0, `Human.body`):
   height [mm]  primary furrows (the polygon net of skin), pores as pits, fine grain. Evaluated in 3D at each texel's
@@ -207,7 +207,7 @@ def make(UV, F, base, rough_im, fine):
     bm = np.zeros((H, W), np.float32); bm[ys, xs] = blood * A.mottle * Fp['blood']
     pm = np.zeros((H, W), np.float32); pm[ys, xs] = pigm * A.mottle * Fp['pigm']
     out *= np.exp(-bm[..., None] * np.array([0.01, 0.08, 0.065], np.float32)) * np.exp(-pm[..., None] * np.array([0.04, 0.055, 0.08], np.float32))
-    # what the photo shows below half a millimetre : sharp, small, mostly brightness
+    # what the photo shows below half a millimetre (photo_stats.py, fit_photo.py): sharp, small, mostly brightness
     if A.dots or A.lines or A.bumps or A.grain or (A.fit and fine):
         wd = np.clip(pore_depth / 0.04, 0, 1)
         dot = (dot_shape(*RAW[S + 5], 0.75, Fp['dot_keep'], Fp['dot_rad']) * (1 - nose) + dot_shape(*RAW[S + 6], 0.9, Fp['dot_keep'], Fp['dot_rad']) * nose) * wd

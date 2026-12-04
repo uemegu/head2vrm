@@ -1,9 +1,9 @@
-"""The closed lids' skin without the painted lash tips, as a small patch the viewer blends in by how far each eye is closed
+"""The closed lids' skin without the input's painted lash tips, as a small patch the viewer blends in by how far each eye is closed
 (closed-lid.js). python closed_lid_patch.py OUT_DIR SKIN.png ASSETS_DIR NAME   -> ASSETS_DIR/NAME.png, NAME.json
 
-Why: long lashes painted on the lid's skin texture are stretched into stray lines when the eye closes. The skin that covers the
+. The skin that covers the
 eye when it is closed is the lid 3-7 mm above the open eye (closed_lid_vis.py: every camera's closed render, the pixels inside
-that camera's open eye, and the lid skin that moved over MOVED texels between open and closed), and the long painted lashes reach into it. The patch: those texels (grown by GROW px), the dark
+that camera's open eye, and the lid skin that moved over MOVED texels between open and closed), and the input's long painted lashes reach into it. The patch: those texels (grown by GROW px), the dark
 band's skin replaced by the local skin colour (a normalised blur of the texels that
 are not dark), the rest as it is; alpha the band, feathered. One rect per eye (its 3D side from texels.npz) for the viewer.
 """
@@ -37,13 +37,25 @@ c = img[y0:y1, x0:x1]; g = grown[y0:y1, x0:x1] > 0
 L = c.mean(2)
 # the local skin: a normalised blur of the light texels, twice (the second without the first's dark ones)
 ok = g.astype(np.float32)          # the lid's own skin only (not the eye or brow beside it in the texture)
+if E('RING', 1):   # and a ring of skin round the band
+    ok = cv2.dilate(g.astype(np.uint8), np.ones((15, 15), np.uint8)).astype(np.float32)
 for _ in range(2):
     ref = cv2.GaussianBlur(c * ok[..., None], (0, 0), SIG) / np.maximum(cv2.GaussianBlur(ok, (0, 0), SIG), 1e-4)[..., None]
     ok = ((L >= DARK * ref.mean(2)) & g).astype(np.float32)
 # the band all smooth skin: the faint tips (a few % darker) slipped through a darkness test and still read as lines
 w = np.ones_like(L)
 out = c + (ref - c) * w[..., None]
-alpha = cv2.GaussianBlur(g.astype(np.float32), (0, 0), 1.2)
+if E('GRAIN', 1):
+    # the fill given skin grain: the fine detail of a clean patch of the forehead (20-30 mm over the eyes, the middle),
+    # tiled over the band
+    t_ = np.load(f'{O}/texels.npz'); pos_, have_ = t_['pos'], t_['have']; ez = t_['eye_co'][:, 2].mean()
+    fh = have_ & (np.abs(pos_[..., 0]) < 0.012) & (pos_[..., 2] > ez + 0.02) & (pos_[..., 2] < ez + 0.03)
+    fy, fx = np.nonzero(fh); cy, cx = int(np.median(fy)), int(np.median(fx)); R2 = 32
+    src_ = img[cy - R2:cy + R2, cx - R2:cx + R2]
+    hp = src_ - cv2.GaussianBlur(src_, (0, 0), 2)
+    reps = (int(np.ceil(c.shape[0] / (2 * R2))) + 1, int(np.ceil(c.shape[1] / (2 * R2))) + 1, 1)
+    out = out + np.tile(hp, reps)[:c.shape[0], :c.shape[1]] * E('GRAIN', 1)
+alpha = cv2.GaussianBlur(g.astype(np.float32), (0, 0), E('ALPHA_SIG', 1.2))   # 4 (the patch's edge read as a rectangle against the painted lid round it)
 rgba = np.dstack([out[..., ::-1], alpha]) if False else np.dstack([out, alpha])   # BGR + A for cv2
 cv2.imwrite(f'{adir}/{name}.png', (np.clip(rgba, 0, 1) * 255).round().astype(np.uint8))
 # per eye: the band's parts, and which side of the head they lie on

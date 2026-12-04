@@ -55,21 +55,18 @@ IDS = sorted({i for l in LINES for i in l})
 
 img = cv2.imread(f'{O}/lidfit/warp/v0_tripo.png')
 lm = detect([f'{O}/lidfit/warp/v0_tripo.png'])[0][:, :2]
-# the seam: MediaPipe's inner points of a closed, smiling mouth sit low, on the lower lip (on one test head ~1 mm under the dark line between the
-# lips). Each inner point but the corners goes to the darkest row (lightness blurred 2 px) within SEAM_UP px above / SEAM_DN below
+# the seam: MediaPipe's inner points of a closed, smiling mouth sit low, on the lower lip. Each inner point but the corners goes to the darkest row (lightness blurred 2 px) within SEAM_UP px above / SEAM_DN below
 gray = cv2.GaussianBlur(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY).astype(np.float32), (0, 0), 2)
 SEAM_UP, SEAM_DN = int(E_('SEAM_UP', 14)), int(E_('SEAM_DN', 4))
 for i in sorted(set(INNER_U + INNER_L) - {78, 308}):
     x, y = int(round(lm[i, 0])), int(round(lm[i, 1]))
     col = gray[y - SEAM_UP:y + SEAM_DN + 1, x]
     lm[i, 1] = y - SEAM_UP + int(np.argmin(col))
-# the lower lip's outer edge: MediaPipe's points can sit in the skin below it (on one test head: the viewer's right half, 8-12 px low where the lip
-# is less red). Along each point's normal (corners excepted) the edge is where the redness (Lab a*, blurred 2 px) falls fastest,
+# the lower lip's outer edge: MediaPipe's points can sit in the skin below it. Along each point's normal (corners excepted) the edge is where the redness (Lab a*, blurred 2 px) falls fastest,
 # within EDGE_IN px inside / EDGE_OUT px outside; a point is moved only when that is more than EDGE_MIN px away (EDGE=0 turns it off)
 a_ = cv2.GaussianBlur(cv2.cvtColor(img, cv2.COLOR_BGR2LAB)[:, :, 1].astype(np.float32), (0, 0), 2)
 EDGE_IN, EDGE_OUT, EDGE_MIN = int(E_('EDGE_IN', 25)), int(E_('EDGE_OUT', 10)), E_('EDGE_MIN', 4)
-# the mouth corners: MediaPipe stopped one corner short of the dark crease and put the other on it (on one test head: the viewer's left 15 px
-# inside, the right on it). Both by one rule (CORNER=0 turns it off): from the inner corner, follow the darkest row (lightness,
+# the mouth corners: MediaPipe stopped one corner short of the dark crease and put the other on it. Both by one rule (CORNER=0 turns it off): from the inner corner, follow the darkest row (lightness,
 # blurred 1 px, within 4 px of the last row) outward for CORNER_REACH px; the outer corner is the darkest point of that path
 if E_('CORNER', 1):
     gl = cv2.GaussianBlur(cv2.cvtColor(img, cv2.COLOR_BGR2LAB)[:, :, 0].astype(np.float32), (0, 0), 1)
@@ -78,6 +75,13 @@ if E_('CORNER', 1):
         for k in range(int(E_('CORNER_REACH', 40))):
             xx = x + sg * k; y = y - 4 + int(np.argmin(gl[y - 4:y + 5, xx])); path.append((gl[y, xx], xx, y))
         _, cx, cy = min(path)
+        if E_('CORNER_END', 0):
+            # the corner at the crease's end, not its darkest point: the
+            # farthest point of the path still within CORNER_TOL of the way from its darkest to the skin round the mouth
+            skinL = float(np.median(gl[max(y - 40, 0):y + 40, min(x, x + sg * 60):max(x, x + sg * 60)]))
+            dk = min(path)[0]; lim = dk + E_('CORNER_TOL', 0.35) * (skinL - dk)
+            far = [p_ for p_ in path if p_[0] <= lim]
+            _, cx, cy = max(far, key=lambda p_: sg * p_[1])
         # the inner corner keeps MediaPipe's gap to the outer one (in x), on the same dark path
         gap = int(round(abs(lm[ic, 0] - lm[oc, 0]))); _, ix, iy = min(path, key=lambda p: abs(p[1] - (cx - sg * gap)))
         print('  mouth corner %d: (%d, %d) -> (%d, %d); inner %d: (%d, %d) -> (%d, %d)' % (oc, lm[oc, 0], lm[oc, 1], cx, cy, ic, lm[ic, 0], lm[ic, 1], ix, iy))
@@ -91,13 +95,23 @@ if E_('EDGE', 1):
         s_ = S_[np.argmax(-np.gradient(prof))]
         if abs(s_) > EDGE_MIN:
             lm[i] = base[i] + s_ * n_; print('  lower lip edge %d: moved %+d px along its normal' % (i, s_))
-# the lower lip's outer edge, symmetric (LIP_SYM, default on; it came out clearly lopsided): on a male test head's pale
+    # the upper lip's outer edge by the same rule. EDGE_U=0 turns it off
+    if E_('EDGE_U', 1):
+        S_ = np.arange(-int(E_('EDGE_U_IN', 10)), int(E_('EDGE_U_OUT', 24)) + 1)
+        for k in range(1, len(OUTER_U) - 1):
+            i = OUTER_U[k]; t_ = base[OUTER_U[k + 1]] - base[OUTER_U[k - 1]]
+            n_ = np.array([-t_[1], t_[0]]) / np.linalg.norm(t_); n_ = n_ if n_[1] < 0 else -n_
+            prof = np.array([cv2.getRectSubPix(a_, (1, 1), tuple((base[i] + s * n_).astype(np.float32)))[0, 0] for s in S_])
+            s_ = S_[np.argmax(-np.gradient(prof))]
+            if abs(s_) > EDGE_MIN:
+                lm[i] = base[i] + s_ * n_; print('  upper lip edge %d: moved %+d px along its normal' % (i, s_))
+# the lower lip's outer edge, symmetric (LIP_SYM=1; it came out clearly lopsided): on a male test head's pale
 # lips the redness edge is weak by the corners, and one point (146) stayed on the seam while its mirror (375) sat 12 px below, so the
 # line dropped straight down on one side and bulged on the other. Each point is placed by its share t of the half width (the lip's
 # centre at 17 to its own corner, so the corners stay) and its depth d below the line between the corners; both halves' (t, d) and
 # 17's are fitted by d = a(1 - t^2) + b(1 - t^4) (d = 0 at the corners), the farthest point is dropped once if it lies more than
 # LIP_SYM_OUT px off, and each pair goes to the mean of its two t on the fitted curve.
-if E_('LIP_SYM', 1):
+if E_('LIP_SYM', 0):
     c0, c1 = lm[61], lm[291]; mx = lm[17, 0]
     yc = lambda x: c0[1] + (c1[1] - c0[1]) * (x - c0[0]) / (c1[0] - c0[0])
     side = lambda i: (mx - c0[0]) if lm[i, 0] < mx else (c1[0] - mx)
@@ -118,6 +132,19 @@ if E_('LIP_SYM', 1):
             x = mx if i == 17 else mx + (-1 if lm[i, 0] < mx else 1) * tm * side(i)
             print('  lower lip %d: (%d, %d) -> (%d, %d)' % (i, lm[i, 0], lm[i, 1], x, yc(x) + d))
             lm[i] = (x, yc(x) + d)
+# left and right the same, and each line even. MOUTH_SYM=1: about the
+# vertical through the corners' middle, each pair's distances from it and heights averaged; MOUTH_SMOOTH=N: N passes of a
+# (1/4, 1/2, 1/4) evening of each line's heights, the corners kept
+PAIRS = [(a, b) for l in LINES for a, b in zip(l[:5], l[::-1][:5])]
+if E_('MOUTH_SYM', 0):
+    xm = (lm[61, 0] + lm[291, 0]) / 2
+    for a, b in set(PAIRS):
+        d = ((xm - lm[a, 0]) + (lm[b, 0] - xm)) / 2; yy = (lm[a, 1] + lm[b, 1]) / 2
+        lm[a] = (xm - d, yy); lm[b] = (xm + d, yy)
+    for l in LINES: lm[l[5], 0] = xm
+for _ in range(int(E_('MOUTH_SMOOTH', 0))):
+    for l in LINES:
+        y_ = lm[list(l), 1].copy(); lm[list(l[1:-1]), 1] = 0.25 * y_[:-2] + 0.5 * y_[1:-1] + 0.25 * y_[2:]
 if CHECK:
     pic = img.copy()
     for l, col in zip(LINES, ((0, 130, 255), (0, 130, 255), (255, 0, 255), (255, 0, 255))):
@@ -169,7 +196,7 @@ for i in ids:
         print('  dropped landmark %d: %.1f mm off' % (i, np.linalg.norm(V0[vtx] - tg[i]) * 1000)); continue
     hv.append(vtx); T.append(tg[i])
 hv, first = np.unique(np.array(hv), return_index=True); T = np.array(T)[first]
-# the outer lip line (ONTO_LINE, default on): which base vertex a landmark lands on is good across the line but not
+# the outer lip line: which base vertex a landmark lands on is good across the line but not
 # along it. By the corners the base's 146/375/185 sit 20-26 px nearer the corner than the input's, and pulling them along the line
 # squeezed the corners (crumpled when the mouth opens) and the lower lip's border (the mouth's inside showed through under it).
 # Each outer handle but the corners goes to the nearest point of its approved line (a spline through the line's points) from where
@@ -189,11 +216,11 @@ if E_('ONTO_LINE', 1):
                 T[list(hv).index(v_)] = h_
     print('ONTO_LINE outer handles moved onto their line from where they are')
 centre = T.mean(0)
-# the corners rise by the base's own smile keys first (SMILE, default on): pulled by one handle, the corner's knot
+# the corners rise by the base's own smile keys first: pulled by one handle, the corner's knot
 # of small faces folded (31 flipped) and, with the mouth open, crumpled. Per corner, the smile key that moves it most is set so the
 # corner's height (in this camera) reaches its target's; the ARAP below starts from, and keeps the shape of, that smiled face
 V_orig = V0.copy()
-if E_('SMILE', 0):   # off: one test head flips 26 with it, 13 without (the key also moves the corner 14 px outward, which the fit undoes)
+if E_('SMILE', 0):   # off:
     kk0 = np.load(os.environ.get('MOUTH_KEYS', f'{O}/mouth_keys.npz'))
     for lmk in (61, 291):
         if lmk not in cid: continue
@@ -216,9 +243,8 @@ if E_('CORNER_SIGMA', 4) > 0 and not E_('SMILE', 0):
         V0 = V0 + np.exp(-((V0 - V0[cv_]) ** 2).sum(1) / (2 * sg_ ** 2))[:, None] * mv
         print('  corner %d: its %.2f mm move spread over sigma %.1f mm' % (lmk, np.linalg.norm(mv) * 1000, sg_ * 1000))
 # each mouth corner moves as a block: every vertex within CORNER_R mm of the corner's vertex takes the corner's move. The corner is
-# a knot of small faces where the two lips and the mouth's inside meet; pulling its one vertex folded them (on one test head: the
-# right corner rises 23 px, 31 faces flipped round the corners)
-CORNER_R = E_('CORNER_R', 0) / 1000   # flips on one test head: 2.5 mm 21, 4 mm 10, 5 mm 8; but the block slid through the cheek (open mouth): off
+# a knot of small faces where the two lips and the mouth's inside meet; pulling its one vertex folded them
+CORNER_R = E_('CORNER_R', 0) / 1000   # 2.5 mm 21, 4 mm 10, 5 mm 8; but the block slid through the cheek (open mouth): off
 in_tri0 = np.zeros(len(V0), bool); in_tri0[tv.ravel()] = True
 corner_blk = {}
 for lmk in (61, 291):
@@ -230,8 +256,7 @@ for lmk in (61, 291):
             corner_blk[lmk] = blk
             new = np.setdiff1d(blk, hv); hv = np.r_[hv, new]; T = np.r_[T, V0[new] + mv]
             print('  corner %d: %d vertices moved as one, %.2f mm' % (lmk, len(blk), np.linalg.norm(mv) * 1000))
-# REGION round the centre, but always reaching MARGIN past the farthest handle (on one test head the corners 61/291 and the lower
-# lip's 146/375 lay 21-22 mm out, outside a 20 mm region: they were never moved, so the approved corners did not take effect)
+# REGION round the centre, but always reaching MARGIN past the farthest handle
 REGION = max(REGION, np.linalg.norm(V0[hv] - centre, axis=1).max() + E_("MARGIN", 6) / 1000)
 region = np.linalg.norm(V0 - centre, axis=1) < REGION
 print("MOUTH region radius %.1f mm" % (REGION * 1000))
@@ -298,7 +323,7 @@ def fit(hv, T):
 
 
 P = fit(hv, T)
-# the seam as one gentle curve (SEAM_SMOOTH, default on; like the eyes, a smooth curve, not a jagged one):
+# the seam as one gentle curve:
 # the landmark handles pin only a dozen vertices of the two lips' meeting rows, and the rows between them waved. Both rows are
 # found on the mesh (the upper one through the inner upper landmarks' vertices, the lower one through the vertex facing each of
 # them that the jaw-open key moves down), and every vertex of them goes, at its depth after the first pass, to a smoothing spline
@@ -339,9 +364,8 @@ if E_('SEAM_SMOOTH', 1):
     rowU = row([c61] + up_lm + [c291], in_tri & (Jy > -0.013))
     rowL = row([c61] + lo_lm + [c291], in_tri & (Jy < -0.009))
     rim = np.array(sorted(set(rowU + rowL) - {c61, c291}))
-    # near the corners the rows are left free (CORNER_FREE px): pinning both rows and the corner squeezed the faces between (on one test head:
-    # 24 flipped round the right corner, which rises 23 px)
-    pr_ = project(V0[rim]); cf_ = E_('CORNER_FREE', 25)   # flips on one test head: 0 px 23, 12 px 14, 25 px 2
+    # near the corners the rows are left free (CORNER_FREE px): pinning both rows and the corner squeezed the faces between
+    pr_ = project(V0[rim]); cf_ = E_('CORNER_FREE', 25)   # 0 px 23, 12 px 14, 25 px 2
     near_c = ~((np.linalg.norm(pr_ - pts[61], axis=1) > cf_) & (np.linalg.norm(pr_ - pts[291], axis=1) > cf_))
     rim_c = rim[near_c]; rim = rim[~near_c]
     rim = np.setdiff1d(rim, np.concatenate([np.zeros(0, int)] + list(corner_blk.values())))   # the corner blocks keep their move
@@ -350,12 +374,11 @@ if E_('SEAM_SMOOTH', 1):
     rimT = Cc + (Rc @ np.stack([(xr - RES / 2) / F * dep, -(yr - RES / 2) / F * dep, -dep])).T
     yr0 = RES / 2 - F * qc[:, 1] / dep
     print('SEAM_SMOOTH rows: upper %d, lower %d vertices; off the curve before: median %.1f max %.1f px' % (len(rowU), len(rowL), np.median(np.abs(yr0 - yr)), np.abs(yr0 - yr).max()))
-    # the curve and the rows for lip_paint.py (mouthfit/seam_curve.npz; written here so lip_paint.py can read it)
+    # the curve and the rows for lip_paint.py
     if not CHECK:
         xs_c = np.linspace(pts[61][0], pts[291][0], 200)
         np.savez(f'{O}/mouthfit/seam_curve.npz', x=xs_c, y=curve(xs_c), rowU=np.array(rowU), rowL=np.array(rowL))
-    # the free rows by the corners onto the curve too, as a change of the rest shape rather than handles (CORNER_ROWS, default on;
-    # the mouth corners looked wrong): the base's corner vertex sat 12-15 px below its rows' next vertices, and the corner's move
+    # the free rows by the corners onto the curve too, as a change of the rest shape rather than handles: the base's corner vertex sat 12-15 px below its rows' next vertices, and the corner's move
     # carried that droop along, so the rows by the corner stood up to 14 px above the curve and the corner read as an upward hook.
     # Each such row vertex's way onto the curve (at its depth after the first pass; the corners themselves stay) is spread round it
     # (a Gaussian-weighted mean, CORNER_ROW_SIGMA mm) and added to V0; the second pass keeps that shape, the rows there still free
@@ -375,7 +398,7 @@ if E_('SEAM_SMOOTH', 1):
     inner = set(vt(i) for i in INNER_U + INNER_L if i in cid) - {c61, c291}
     keep = np.array([h not in inner and h not in set(rim) for h in hv])
     # an outer lip handle (not a corner) whose target lies within MIN_LIP px of the seam curve pins the lip's edge onto its seam
-    # (e.g. 409, the upper lip's edge by the right corner, 1 px off it): its faces are squeezed flat and fold; it is left free
+    # : its faces are squeezed flat and fold; it is left free
     pT = project(T); thin = (np.abs(pT[:, 1] - curve(pT[:, 0])) < E_('MIN_LIP', 5)) & ~np.isin(hv, [c61, c291])
     if thin.any(): print('SEAM_SMOOTH outer handles on the seam left free:', int(thin.sum()))
     keep &= ~thin
@@ -394,10 +417,10 @@ if E_('SEAM_SMOOTH', 1):
     for a_, b_ in EDG:
         nb[a_].append(b_); nb[b_].append(a_)
     bi = np.flatnonzero(band_)
-    for _ in range(int(E_('BAND_IT', 0))):   # off: one test head flips 18-41 with it (the knot of small faces by the seam)
+    for _ in range(int(E_('BAND_IT', 0))):   # off:
         P[bi] = 0.5 * P[bi] + 0.5 * np.array([P[nb[i_]].mean(0) for i_ in bi])
     if E_('BAND_IT', 0): print('SEAM_SMOOTH band evened: %d vertices' % len(bi))
-# the mouth's inside kept behind the skin (INSIDE_BACK, default on): the lower lip's border went up and back, and the
+# the mouth's inside kept behind the skin: the lower lip's border went up and back, and the
 # lip's inner side (faces turned away from the camera) came through the skin under the lip, a small pentagon in the viewer. Any
 # vertex of the region on a face turned away that sits in front of the camera-facing skin at its pixel goes back along its ray to
 # BACK_MM behind that skin; then once more, as moving one uncovers the next.
@@ -430,8 +453,7 @@ if E_('INSIDE_BACK', 1):
         # only where skin lies in front of the inside nearby (the lips' own rims, where inside meets outside, stay)
         front &= np.min(np.linalg.norm(P[cand][:, None] - P[np.array(rowU + rowL)][None], axis=2), axis=1) > 0.002 if E_('SEAM_SMOOTH', 1) else front
         far_c = (np.linalg.norm(pc - pts[61], axis=1) > E_('CORNER_FREE', 25)) & (np.linalg.norm(pc - pts[291], axis=1) > E_('CORNER_FREE', 25))
-        # only under the lower lip: between the corners and below the seam (on one test head the region reached the nostrils, whose
-        # inner faces turn away too, and the left corner, where it raised a tick)
+        # only under the lower lip: between the corners and below the seam
         ux_ = np.array([pts[i][0] for i in OUTER_U]); uy_ = np.array([pts[i][1] for i in OUTER_U])
         mouth_ = (pc[:, 0] > pts[61][0] + E_('CORNER_FREE', 25)) & (pc[:, 0] < pts[291][0] - E_('CORNER_FREE', 25)) & (pc[:, 1] > np.interp(pc[:, 0], ux_, uy_)) & (pc[:, 1] > curve(pc[:, 0]) + 10)   # below the seam: above it a rim moved back left a sliver
         far_c &= mouth_

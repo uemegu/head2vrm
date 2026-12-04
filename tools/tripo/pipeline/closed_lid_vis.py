@@ -2,8 +2,8 @@
 filter) from a few cameras round the eyes, open and with both blink keys at 1.
 blender -b face_only.blend -P closed_lid_vis.py -- OUT_DIR [KEY_L KEY_R]   -> OUT_DIR/uv_{open,closed}_{cam}.exr
 
-Why: the painted lashes are kept on the lid (LASHES=painted); closing the eye stretches the lid skin over the eye, and the
-painted strokes there show.
+: the input's painted lashes are kept on the lid
+(LASHES=painted); closing the eye unrolls lid skin that the fold hid while open, and the painted strokes there show.
 """
 import sys
 

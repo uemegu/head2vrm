@@ -110,8 +110,8 @@ In lit mode the viewer also draws a pink film in the inner eye corners, a soft s
 | `HEAD_ONLY` | *(unset)* | Any non-empty value (e.g., `1`) removes the body and clothes to export a head-only VRM (omit the line to disable) |
 | `UP_RAISE` | `0` | Pixels to raise the center of the upper eyelid contour |
 | `HAIR_SPRING` | `12` | Number of spring bone chains for hair physics (`0` disables swaying) |
-| `FINISH` | `1` | Finishing: 3D eyelashes, mouth interior shading, per-region skin gloss, closed-eyelid skin, smooth blinks, finer eyelid rims, and the lower lid's wet rim. `0` disables it |
-| `LIPS` | `keep` (`paint` with `FINISH=0`) | `paint` repaints the lips with drawn gloss; `keep` preserves the input model's lip colors |
+| `FINISH` | `1` | Finishing: lip creases, the seam's shadow and gloss, finer eyelid rims, and the lower lid's wet rim. `0` disables it |
+| `LIPS` | `paint` | Repaints the lips from the input model's colors (without the closed mouth's seam shadow); `keep` leaves the input's lips as they are. With `base_male` the skin around the lips is not repainted, so a moustache stays |
 | `CORNEA` | `1` | Set to `0` to disable the glossy transmissive cornea material |
 | `VRM_AUTHOR` | `unknown` | Author name written into the VRM metadata |
 

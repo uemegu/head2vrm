@@ -39,6 +39,10 @@ for f in skins/young_asian_female/young_lightskinned_female_diffuse3.png eyes/ma
          skins/young_asian_male/young_lightskinned_male_diffuse3.png; do
   [ -f "$MP/$f" ] && ok "$f" || { ng "素材がない：$MP/$f" "MPFB の「Load pack」で makehuman_system_assets（CC0）を入れる。別の場所なら MPFB_DATA=<.../mpfb/data>"; }
 done
+# 素体の元の形（口を左右対称にする段が左右の頂点の組を読む）。MPFB 拡張機能そのものに入っている
+OBJ=; for d in "${MIRROR_TEMPLATE%/3dobjs/base.obj}" "$MP" "$HOME/Library/Application Support/Blender/5.2/extensions/blender_org/mpfb/data"; do
+  [ -n "$d" ] && [ -f "$d/3dobjs/base.obj" ] && { OBJ="$d/3dobjs/base.obj"; break; }; done
+[ -n "$OBJ" ] && ok "3dobjs/base.obj" || ng "MPFB の素体の形（3dobjs/base.obj）が見つからない" "MPFB 拡張機能を入れ直す。別の場所なら MIRROR_TEMPLATE=<.../3dobjs/base.obj>"
 [ -n "${BASE_SKIN}" ] && { [ -f "$MP/skins/$BASE_SKIN" ] && ok "BASE_SKIN $BASE_SKIN" || ng "BASE_SKIN がない：$MP/skins/$BASE_SKIN"; }
 
 for D in "$M"/base_*/; do

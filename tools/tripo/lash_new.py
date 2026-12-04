@@ -8,7 +8,7 @@ direction so each reads as one hair from the front. They use the lash material w
 Every shape key of the object is rebuilt: a strand moves rigidly with the body's same-named key at the nearest margin vertex
 (lash_blink.py then redoes the blink keys).
 Env: UP_N LO_N (strands per eye), UP_LEN LO_LEN (mm, middle value), W0 LO_W0 (mm), ROOT_FWD (m), LASH_RGB (sRGB), LASH_ALPHA
-LO_ALPHA, UP_LIFT UP_CURL. Before 2026-11-10 the image was linear (0.045, 0.032, 0.03): the same as sRGB 60,50,48 near enough.
+LO_ALPHA, UP_LIFT UP_CURL. Before the image was linear (0.045, 0.032, 0.03): the same as sRGB 60,50,48 near enough.
 """
 import os
 import sys
@@ -21,7 +21,7 @@ UP_N, LO_N = int(os.environ.get('UP_N', 34)), int(os.environ.get('LO_N', 24))
 UP_LEN, LO_LEN = float(os.environ.get('UP_LEN', 3.6)) / 1000, float(os.environ.get('LO_LEN', 1.8)) / 1000
 W0 = float(os.environ.get('W0', 0.13)) / 1000
 LO_W0 = float(os.environ.get('LO_W0', os.environ.get('W0', 0.13))) / 1000
-# colour (sRGB 0..255) and opacity; the lower ones may be fainter (two texels of the solid image). Defaults = before 2026-11-10
+# colour (sRGB 0..255) and opacity; the lower ones may be fainter (two texels of the solid image). Defaults = before
 RGB = [float(v) for v in os.environ.get('LASH_RGB', '60,50,48').split(',')]
 UP_A, LO_A = float(os.environ.get('LASH_ALPHA', 0.85)), float(os.environ.get('LO_ALPHA', os.environ.get('LASH_ALPHA', 0.85)))
 UP_LIFT, UP_CURL = float(os.environ.get('UP_LIFT', 0.45)), float(os.environ.get('UP_CURL', 0.32))   # the upper ones' rise and its curl
@@ -29,6 +29,9 @@ UP_FWD, UP_BACK = float(os.environ.get('UP_FWD', 0.6)), float(os.environ.get('UP
 LO_OUT = float(os.environ.get('LO_OUT', 0.3))   # how far the lower ones lean out towards the temple at the outer corner
 UP_CLUMP, LO_CLUMP, SWEEP = float(os.environ.get('UP_CLUMP', 0)), float(os.environ.get('LO_CLUMP', 0)), float(os.environ.get('SWEEP', 0))
 ROOT_FWD = float(os.environ.get('ROOT_FWD', 0.0002))
+LEN_OUT = float(os.environ.get('LEN_OUT', 0.6))
+OUT_GAP = float(os.environ.get('OUT_GAP', 0))
+IN_GAP = float(os.environ.get('IN_GAP', 0.14))   # the share of the margin kept bare at the inner corner   #: the outermost strands, rooted at the very corner, stood off the lid as a floating tuft (the pipeline: 0.04)   #: 0.6 (and +-30 %) let the outermost ones float off the lid; the pipeline uses 0.3
 SEG = 4
 hum, lash, eye = (bpy.data.objects[n] for n in ('Human', 'Human.eyelashes01', 'Human.high-poly'))
 get = lambda d, n: (lambda a: (d.foreach_get('co', a), a.reshape(n, 3))[1])(np.zeros(n * 3))
@@ -75,12 +78,12 @@ for sgn in (1, -1):
         strands = []
         for i in range(n_):
             t = (i + 0.5) / n_                          # 0 at the outer corner side .. 1 at the inner one? (see u below)
-            x = (a[0] + (b[0] - a[0]) * (0.14 + 0.84 * t) if sgn > 0 else a[0] + (b[0] - a[0]) * (0.02 + 0.84 * t))   # not into the inner corner (the white shows there)
+            x = (a[0] + (b[0] - a[0]) * (IN_GAP + (0.98 - IN_GAP - OUT_GAP) * t) if sgn > 0 else a[0] + (b[0] - a[0]) * (0.02 + OUT_GAP + (0.98 - IN_GAP - OUT_GAP) * t))   # not into the inner corner (the white shows there), nor the last OUT_GAP at the outer one
             x = np.clip(x + rng.normal(0, 0.0003), P[0, 0], P[-1, 0])
             u = (x - inner_x) / (outer_x - inner_x)     # 0 inner corner .. 1 outer corner
             root = np.array([x, np.interp(x, P[:, 0], P[:, 1]), np.interp(x, P[:, 0], P[:, 2])]) + FWD * ROOT_FWD
             if name == 'up':
-                L = L0 * (0.7 + 0.6 * u) * rng.uniform(0.7, 1.3)
+                L = L0 * (1.0 - LEN_OUT / 2 + LEN_OUT * u) * rng.uniform(0.8, 1.2)   # longer toward the outer corner by LEN_OUT
                 sweep = 0.6 * max(0.0, u - 0.75) / 0.25 * SWEEP      # the outermost ones lie out towards the temple
                 d0 = unit(FWD * UP_FWD + UPV * UP_LIFT + OUT * (0.15 + 0.5 * u + sweep) + rng.normal(0, 0.14, 3))
                 curl = UPV * UP_CURL - FWD * UP_BACK + OUT * 0.10
@@ -89,7 +92,7 @@ for sgn in (1, -1):
                 d0 = unit(FWD * 0.4 - UPV * 0.8 + OUT * (0.05 + LO_OUT * u) + rng.normal(0, 0.14, 3))
                 curl = -UPV * 0.05 + OUT * 0.05
             strands.append([root, L, d0, curl, np.zeros(3)])
-        # clumps (evenly spaced single lashes looked wrong): the painted lashes stand in groups of 2-4 whose tips meet. Neighbours are grouped and
+        # clumps: the input's lashes stand in groups of 2-4 whose tips meet. Neighbours are grouped and
         # each one's tip is drawn towards the group's mean tip by CLUMP (the pull grows with the square of the length along it)
         k_ = UP_CLUMP if name == 'up' else LO_CLUMP
         if k_ > 0:
@@ -152,7 +155,7 @@ lv = np.zeros(len(mesh.loops), int); mesh.loops.foreach_get('vertex_index', lv)
 low = np.array(lower_v)[lv]
 lin = [((c / 255 + 0.055) / 1.055) ** 2.4 if c / 255 > 0.04045 else c / 255 / 12.92 for c in RGB]
 if os.environ.get('LASH_TEX', '0') == '1':
-    # LASH_TEX=1 (2026-11-10): ribbons wider than a screen pixel with a hair drawn down their middle (opaque core CORE of the
+    # LASH_TEX=1: ribbons wider than a screen pixel with a hair drawn down their middle (opaque core CORE of the
     # width, soft sides, fading to the tip): 0.05 mm ribbons fell under a pixel in the viewer and showed as dotted lines.
     # u across the ribbon (0 left, 1 right, the tip 0.5), v along it (0 root .. 1 tip); upper ones in the left half, lower right.
     across = np.zeros(len(V_new)); along = np.zeros(len(V_new))

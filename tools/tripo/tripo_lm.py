@@ -1,4 +1,4 @@
-"""MediaPipe landmarks on the flat-lit input-head views, cast onto the input surface -> 3D landmarks (Blender coords).
+"""MediaPipe landmarks on the flat-lit input views, cast onto the input surface -> 3D landmarks (Blender coords).
 
 python tripo_lm.py OUT_DIR   (reads views.json, tripo_mesh.npz; writes lm3d.npy (478,3), NaN where missed)
 The front view gives the points; the two 35-degree views only report how well they agree.
@@ -79,8 +79,7 @@ for i in np.where(ok)[0]:
     Q[i, 1] = np.linalg.lstsq(np.c_[P[nb, 0], P[nb, 2], np.ones(len(nb))], P[nb, 1], rcond=None)[0] @ [P[i, 0], P[i, 2], 1]
     fixed += 1
 P = Q
-# the jaw line: a ray just inside the chin's silhouette can slip past it onto the neck behind (on a test head with its eyes turned,
-# the chin 152 lay 23 cm back and tripo_fit.py dropped it). A jaw point far behind its jaw neighbours takes their depth.
+# the jaw line: a ray just inside the chin's silhouette can slip past it onto the neck behind. A jaw point far behind its jaw neighbours takes their depth.
 JAW_LINE = (172, 136, 150, 149, 176, 148, 152, 377, 400, 378, 379, 365, 397)
 for k, i in enumerate(JAW_LINE[1:-1], 1):
     nbs = [JAW_LINE[k - 1], JAW_LINE[k + 1]]
@@ -90,8 +89,7 @@ for k, i in enumerate(JAW_LINE[1:-1], 1):
     if P[i, 1] - d > 0.05:
         print('jaw depth fixed', i, round(float(P[i, 1]), 3), '->', round(float(d), 3))
         P[i, 1] = d
-# a jaw-line ray can graze past the face's lower edge onto a separate neck part behind it (on a part-split test head:
-# the chin 152 hit the neck 0.19 behind the chin's front, and its neighbours 148/377 half that), so neighbours cannot vouch
+# a jaw-line ray can graze past the face's lower edge onto a separate neck part behind it, so neighbours cannot vouch
 # for each other. The silhouette point is where the ray is tangent: take the frontmost surface point within a hair of the ray.
 g = np.array([[(6 - i - j) / 6, i / 6, j / 6] for i in range(7) for j in range(7 - i)])
 SP = np.einsum('gk,tkd->tgd', g, V).reshape(-1, 3)

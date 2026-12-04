@@ -26,10 +26,17 @@ export BASE=${BASE:-base_asian}   # 素体：base_asian（女性）か base_male
 O=$P/out; q() { grep -E "$1" || true; }
 # 肌の細かい模様（SKIN=0 で外す）：最後に候補を作り、入れる前後の比較画像を出して止まる。入れるかどうかは人が決める（tools/skin/skin_step.sh）
 if [ -n "$SKIN_ONLY" ]; then PY=$PY NAME=$NAME exec "$F/tools/skin/skin_step.sh" "$P"; fi
-# 仕上げ（FINISH=0 で外す）：見本の顔（tools/finish/ref）の目・まつ毛・歯と舌・肌のつや・閉じたまぶたの肌を移し、まばたきと唇を
-# なめらかにし、まぶたの縁を細かくし、下まぶたの縁に粘膜を描く。まつ毛は立体、唇は元のモデルの色のままで作る
+# 顔の段は手元の作り方と同じもの（tools/tripo/pipeline/steps.sh）。この道具で既定にしている設定：
+export LIP_SYM=${LIP_SYM:-1} NECK_CUT=${NECK_CUT:-1} SCALP_REL=${SCALP_REL:-1} CORNEA=${CORNEA:-1} LOOKAT_EXPR=1 BLINK_BROW=${BLINK_BROW:-1} SHOE_TRIM=${SHOE_TRIM:-1} HAIR_CUT_AREA=${HAIR_CUT_AREA:-10}
+# 唇（形・つや）と口の中は、閉じた口を変えずに作り直す（細かく分けて曲線に、内側をならす）。唇の色は元のモデルから塗り直す（LIPS=keep で塗らない）
+export LIP_CURVE=${LIP_CURVE:-1} LIP_LEVELS=${LIP_LEVELS:-2} LIP_SMOOTH=${LIP_SMOOTH:-1} GLOSS_FROM=${GLOSS_FROM-} GLOSS_LINES=${GLOSS_LINES:-0} SEAM_LINE=${SEAM_LINE:-0}
+# 仕上げ（FINISH=0 で外す）：唇のしわ・合わせ目の影・つや、まぶたの縁を細かく、下まぶたの縁の粘膜
 FINISH=${FINISH:-1}
-if [ "$FINISH" != 0 ]; then LASHES=${LASHES:-3d}; LIPS=${LIPS:-keep}; fi
+[ "$FINISH" != 0 ] && export LIP_FINISH=${LIP_FINISH:-1} LID_SUBDIV=${LID_SUBDIV:-1} WATERLINE=${WATERLINE:-1}
+LIDSUB_PY=$F/tools/finish/subdivide_eyelids.py; WATERLINE_PY=$F/tools/finish/waterline.py
+[ "$BASE" = base_male ] && export SEX=${SEX:-male}
+source $PL/steps.sh
+steps_defaults
 cd "$T"
 
 if [ -z "$SKIP_RUN" ]; then
@@ -60,75 +67,49 @@ L=detect(['$PORTRAIT','$P/src/level/level_front.png']); np.save('$P/src/lm_photo
     HEAD=$P/slim/head.glb
   fi
   mkdir -p $O/lidfit; [ -f $P/corner_adjust.txt ] && cp $P/corner_adjust.txt $O/lidfit/corner_adjust.txt
-  UP_RAISE=${UP_RAISE:-0} ./run.sh $HEAD $O 2>&1 | grep -v "^/Users"
+  steps_run $HEAD
 fi
 
-echo "== 仕上げ：目元・唇・目の画像"
-$PY lid_project.py "$O" "$O/skin_tripo_4k.png" "$O/skin_proj.png"
-if [ "${LASHES:-painted}" = 3d ]; then
-  UP_H=5.5 $PY lid_paint.py "$O" "$O/skin_proj.png" "$O/skin_painted.png"
-  LN_IN=0.4 LN_OUT=0.7 $PY eyeliner.py "$O" "$O/skin_painted.png" "$O/skin_nolash.png"
-else cp "$O/skin_proj.png" "$O/skin_nolash.png"; fi
-if [ "${LIPS:-paint}" = paint ]; then
-  ACROSS=${ACROSS:-1} GLOSS_FROM=${GLOSS_FROM-$PL/data/gloss_aoi.npz} GF_L=${GF_L:-6} $PY lip_paint.py "$O" "$O/skin_nolash.png" "$O/skin_nolash.png" | q "^LIP_PAINT|rror"
+echo "== 肌の画像：目元・唇・目"
+steps_paint
+HAIR_CLEAN=
+if [ -f "$P/src/hair.glb" ]; then   # 入力の髪：肌の面を外し、髪の画像に残った肌を髪の色で埋め、髪の下の頭皮を根元の色に塗る
+  echo "== 髪：髪の部品をきれいにして、頭皮を塗る"
+  # 肌か髪かは、顔の肌の色と髪の色のどちらに近いかで見分ける（茶色の髪は暖色なので、色合いだけでは肌と見なされた）
+  read SKIN_RGB HAIR_RGB <<< "$($PY -c "import json; p=json.load(open('$P/raw/parts.json')); print(*(','.join('%g' % c for c in p[k]) for k in ('skin_rgb', 'hair_rgb')))")"
+  mkdir -p $O/hair; SKIN_RGB=$SKIN_RGB HAIR_RGB=$HAIR_RGB steps_hair_clean "$P/src/hair.glb" $O/hair
+  HAIR_CLEAN=$O/hair/hair_clean.glb
+  HAIR_ROOT_RGB=${ROOT_RGB:-$($PY -c "import json; v=json.load(open('$P/raw/parts.json'))['hair_rgb']; print(','.join('%g' % min(c + 12, 255) for c in v))")} steps_scalp $HAIR_CLEAN
 fi
-$B --background "$O/warped_e0.blend" --python eye_dump_cam.py -- "$O/eyeball_cam.npz" 2>&1 | q "rror|Traceback"
-$PY -c "from PIL import Image; Image.open('$O/eye_ref.png').resize((2048, 2048), Image.LANCZOS).save('$O/eye_ref_2k.png')"
-KEEP=${EYE_KEEP:-1} CATCH_L=${CATCH_L:-45} $PY eye_project_cam.py "$O" "$O/eyeball_cam.npz" "$O/eye_ref_2k.png" "$O/eye_proj.png" | q "^EYE_PROJECT|rror"
+steps_skin_clean
+steps_eyes
 
 echo "== 書き出し：VRM"
 (cd $M
-$B --background "$O/warped_e0.blend" --python $T/fixpaths.py -- "$O/vrm_base.blend" 2>&1 | q "rror|Traceback"
-EYE=$O/eye_proj.png $B --background "$O/vrm_base.blend" --python settex.py -- "$O/skin_nolash.png" "$MP/hair/ponytail01/ponytail01_diffuse.png" "$O/face_only.blend" 2>&1 | q "rror|Traceback"
-if [ "${LASHES:-painted}" = 3d ]; then
-  LASH_TEX=1 CORE=0.8 LASH_RGB=62,40,36 W0=0.12 LO_W0=0.08 UP_N=80 LO_N=26 UP_LEN=3.9 LO_LEN=1.9 LO_ALPHA=0.6 LASH_ALPHA=0.95 \
-  UP_FWD=0.6 UP_LIFT=0.6 UP_CURL=0.5 UP_BACK=0.1 UP_CLUMP=0.6 LO_CLUMP=0.5 SWEEP=1 LO_OUT=0.8 \
-  $B --background "$O/face_only.blend" --python $T/lash_new.py -- "$O/face_only.blend" 2>&1 | q "^LASH_NEW|rror|Traceback"
-  $B --background "$O/face_only.blend" --python lash_blink.py -- "$O/face_only.blend" 2>&1 | q "rror|Traceback"
-else
-  $B --background "$O/face_only.blend" --python $T/drop_lashes.py -- "$O/face_only.blend" 2>&1 | q "^DROP_LASHES|rror|Traceback"
-fi
-$B --background "$O/face_only.blend" --python $T/caruncle.py -- "$O" "$O/face_only.blend" 2>&1 | q "^CARUNCLE|rror|Traceback"
-# 目を閉じるキーで眉の毛を動かさない（眉が低い顔で、閉じたまぶたに眉の毛が筋になって伸びた。BLINK_BROW=0 で外す）
-[ "${BLINK_BROW:-1}" = 0 ] || $B --background "$O/face_only.blend" --python $T/blink_brow.py -- "$O/face_only.blend" 2>&1 | q "^BLINK_BROW|rror|Traceback"
-FINAL=$O/face_only.blend
-if [ -f "$P/src/hair.glb" ]; then   # 入力の髪：頭と同じ動かし方で載せ、頭の骨に付け、揺れる骨を入れ、髪の下の頭皮を根元の色に塗る
-  echo "== 髪：髪の部品を載せる"
-  $B --background "$FINAL" --python $T/hair/hair_graft.py -- "$P/src/hair.glb" "$O/warp.npz" "$O/hair.blend" 2>&1 | q "^HAIR|rror|Traceback"
-  FINAL=$O/hair.blend
-  if [ "${HAIR_SPRING:-12}" != 0 ]; then
-    $B --background "$FINAL" --python $T/hair/hair_spring.py -- "$FINAL" "${HAIR_SPRING:-12}" 2>&1 | q "^SPRING|rror|Traceback"
-  fi
-  .venv/bin/python -I $T/hair/tripo_dist.py "$O"
-  $B --background "$FINAL" --python $T/hair/scalp_mask.py -- "$O" "$O/scalp_mask.npy" 2>&1 | q "^SCALP|rror|Traceback"
-  ROOT_RGB=${ROOT_RGB:-$(.venv/bin/python -c "import json; v=json.load(open('$P/raw/parts.json'))['hair_rgb']; print(','.join('%g' % min(c + 12, 255) for c in v))")} \
-    .venv/bin/python -I $T/hair/scalp_paint.py "$O" "$O/skin_nolash.png" "$O/skin_nolash.png" | q "^SCALP|rror|Traceback"
-fi
-LIP_MASK=$( [ -f "$O/mouthfit/lip_mask.npy" ] && [ "${LIPS:-paint}" = paint ] && echo "$O/mouthfit/lip_mask.npy" ) \
-  .venv/bin/python $T/tripo_rough.py "$O/texels.npz" "$O/skin_nolash.png" "$O/warp.npz" "$O/roughness_4k.png"
-# 靴の部品に入っている靴下のうち、ズボンの中に隠れる所を消す（ズボンが細く、靴下が足首の上で突き抜けていた）
-$B --background "$FINAL" --python $F/tools/shoe_trim.py -- "$FINAL" 2>&1 | q "^SHOE_TRIM|rror|Traceback"
+steps_face_blend "$HAIR_CLEAN"
 if [ -n "$HEAD_ONLY" ]; then   # 首で切った頭だけ（体・服・靴を外す）
-  $B --background "$FINAL" --python $F/tools/head_only.py -- "$O/head_only.blend" 2>&1 | q "^HEAD_ONLY|rror|Traceback"
-  FINAL=$O/head_only.blend
+  $B --background "$FB" --python $F/tools/head_only.py -- "$O/head_only.blend" 2>&1 | q "^HEAD_ONLY|rror|Traceback"
+  FB=$O/head_only.blend
 fi
-NO_HAIR=1 LOOKAT_EXPR=1 VRM_NAME=${VRM_NAME:-$NAME} VRM_AUTHOR=${VRM_AUTHOR:-unknown} ROUGHNESS=$O/roughness_4k.png \
-  $B --background "$FINAL" --python export_vrm.py -- "$P/$NAME.vrm" 2>&1 | q "^EXPORT|^LOOKAT|rror|Traceback"
-if [ "$FINISH" != 0 ]; then
-  echo "== 仕上げ：目・まつ毛・口の中・つや・まぶた"
+NO_HAIR=1 VRM_NAME=${VRM_NAME:-$NAME} VRM_AUTHOR=${VRM_AUTHOR:-unknown} ROUGHNESS=$O/roughness_4k.png \
+  $B --background "$FB" --python export_vrm.py -- "$P/$NAME.vrm" 2>&1 | q "^EXPORT|^LOOKAT|rror|Traceback"
+# 閉じたまぶたの肌の補正（描かれたまつ毛のとき：LASHES=painted。付属のビューアが目の閉じ具合に合わせて混ぜる。VRM はこれなしで完結）
+rm -f "$P/$NAME-closedlid.png"
+steps_closed_patch "$P" $NAME-closedlid
+# 補正がないときは、ないことをビューアに伝える（ファイルがないとビューアの読み込みが 404 になる）
+[ -f "$P/$NAME-closedlid.png" ] || echo '{"inModel": true}' > "$P/$NAME-closedlid.json"
+)
+if [ "${FINISH_REF:-0}" = 1 ]; then   # 見本の顔（tools/finish/ref）のまつ毛・歯と舌・肌のつや・閉じたまぶたの肌を移す（以前の仕上げ）
   FD=$F/tools/finish
   LIP_MASK=$( [ -f "$O/mouthfit/lip_mask.npy" ] && echo "$O/mouthfit/lip_mask.npy" ) \
-    $PY $FD/finish.py $FD/ref "$P/$NAME.vrm" "$O/finish1.vrm" | q "^(BLINK|LASHES|LIP|CLOSED)|rror|Traceback"
-  $PY $FD/subdivide_eyelids.py "$O/finish1.vrm" "$O/finish2.vrm" | q "rror|Traceback"
-  $PY $FD/waterline.py "$O/finish2.vrm" "$P/$NAME.vrm" | q "rror|Traceback"
-  rm -f "$P/$NAME-closedlid.png"   # 閉じたまぶたの肌は VRM に入ったので、付属のビューア用の補正は使わない
-  echo '{"inModel": true}' > "$P/$NAME-closedlid.json"   # ビューアに補正がないことを伝える（ファイルがないとビューアの読み込みが 404 になる）
-else
-# 閉じたまぶたの肌の補正（描かれたまつ毛の先を消した肌。付属のビューアが目の閉じ具合に合わせて混ぜる。VRM はこれなしで完結）
-$B --background "$O/face_only.blend" --python $PL/closed_lid_vis.py -- "$O/closedlid" 2>&1 | q "rror|Traceback"
-.venv/bin/python $PL/closed_lid_patch.py "$O" "$O/skin_nolash.png" "$P" $NAME-closedlid 2>&1 | q "^CLOSED_PATCH|rror"
+    $PY $FD/finish.py $FD/ref "$P/$NAME.vrm" "$O/finish_ref.vrm" | q "^(BLINK|LASHES|LIP|CLOSED)|rror|Traceback"
+  mv "$O/finish_ref.vrm" "$P/$NAME.vrm"
 fi
-)
+steps_blink "$P/$NAME.vrm"
+cp "$P/$NAME.vrm" "$O/face_raw.vrm"   # 口の段が、口を直す前の形として読む
+echo "== 口：歯と舌、唇の形と動き、仕上げ"
+mouth "$P/$NAME.vrm"
+steps_after_mouth "$P/$NAME.vrm"
 ls -la "$P/$NAME.vrm"
 cp "$P/$NAME.vrm" "$O/plain.vrm"
 echo "できました：$P/$NAME.vrm（確認は viewer/index.html。比較画像は $O/render_e0/cmp_*.jpg）"

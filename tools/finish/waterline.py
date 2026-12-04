@@ -1,4 +1,4 @@
-"""Pink, wet lower-lid margin (the "waterline") for an MPFB-based VRM.
+"""Pink, wet lower-lid margin (the "waterline") for the reference face's VRM.
 
 The lower lid has a 1-2 mm thick margin; behind the lash line it is mucosa (pink, always wet) and it touches the
 eyeball through a tear meniscus. From straight in front the margin faces up and shows as a thin line; from above
@@ -20,22 +20,23 @@ import cv2
 import numpy as np
 from PIL import Image
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "tools/tripo/look"))
+_here = Path(__file__).resolve().parent   # glb_tex.py:
+sys.path.insert(0, str(next(c for c in (_here.parent / "tripo/look", _here.parents[1] / "claude-face/tripo/look") if c.exists())))
 import glb_tex  # noqa: E402
 
 _e = lambda k, d: type(d)(os.environ.get(k, d))
 # In the middle of the lower lid the mesh has a flat up-facing margin ~3.75 mm deep (normal.y 0.99) from the eyeball
-# to the front of the lid, then rounds over (normal.y 0.8 -> 0.3) into the lid's front face (measured).
+# to the front of the lid, then rounds over (normal.y 0.8 -> 0.3) into the lid's front face (measured, README §8).
 REACH = _e("WL_REACH", 4.8)       # mm from the opening's edge (the face/socket UV seam) that can be margin
 SHELF = (0.80, 0.92)              # normal.y ramp: above this the face is the flat margin (mucosa)
 ROUND_W = _e("WL_ROUNDW", 1.0)  # mm in front of the flat margin that count as its rounded front corner
 COLOR = tuple(float(c) for c in os.environ.get("WL_COLOR", "196,118,114").split(","))   # mucosa (sRGB)
 MIX = _e("WL_MIX", 0.70)          # how much of the mucosa colour replaces the skin on the flat margin
 ROUND_MUL = tuple(float(c) for c in os.environ.get("WL_RMUL", "0.95,0.92,0.92").split(","))  # the rounded edge: a little darker, rose
-# The front face's top band, just below the lid's edge, along the whole lower lid: on real lids (and on scanned heads)
-# it is darker than the skin and leans rose (L* -4, b* -1..-2.5 at 0.2-0.6 mm).
-RIM_W = _e("WL_RIMW", 0.7)        # mm down the front face from the lid's top edge 
+# The front face's top band, just below the lid's edge, along the whole lower lid: the input's own bake had it darker than
+# the skin and leaning rose (L* -4, b* -1..-2.5 at 0.2-0.6 mm, lidprofile.py PART=outer); the 11-25 clean-up painted
+# it over with clean skin, and it rendered lighter than the skin (+2..+5).
+RIM_W = _e("WL_RIMW", 0.7)        # mm down the front face from the lid's top edge (1.0 left the nose side 4-5 too dark at 0.6 mm)
 RIM_MUL = tuple(float(c) for c in os.environ.get("WL_RIMMUL", "0.83,0.78,0.78").split(","))
 ROUGH = _e("WL_ROUGH", 0.16)      # roughness on the flat margin (wet)
 ROUGH_ROUND = _e("WL_ROUGHR", 0.32)   # and on the rounded edge

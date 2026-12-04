@@ -6,7 +6,7 @@ Why: the bake (tripo_tex.py) gives each texel the colour of the closest point on
 curl in towards the eyeball more than the input's flat painted eye, so just above the upper margin the closest input point was the
 painted eye itself: a band of iris and white colours sat on the lid above the fitted margin, and lash_erase.py smeared it into a
 dull grey band. The margins were fitted to the input's eye outline as seen from this camera, so here a texel takes the colour of the
-input surface on the same camera ray: from that view the lids show exactly what the input texture shows there.
+input surface on the same camera ray: from that view the lids show exactly what the input model painted there.
 Which texels: within an ellipse round each eye (x: EX * the ball's radius, up EU, down ED; full inside FULL of it), facing the
 camera, and not hidden from it (by the skin in front or the eyeball, a sphere); the input hit within MAXD of the texel along the
 ray. The weight is softened in UV (sigma 2 texels). Prints the texels replaced per eye.
@@ -92,8 +92,7 @@ ys, xs = np.nonzero(have)
 q = pos[ys, xs]; qn = nrm[ys, xs]
 for sgn in (1, -1):
     e = EC[np.sign(EC[:, 0]) == sgn]
-    # the ball as a sphere fitted to its back half (the box's longest side put the sphere's front 5 mm before the cornea
-    # and hid the lids resting on the ball)
+    # the ball as a sphere fitted to its back half
     b = e[e[:, 1] > np.median(e[:, 1])]
     s_ = np.linalg.lstsq(np.c_[2 * b, np.ones(len(b))], (b ** 2).sum(1), rcond=None)[0]
     c = s_[:3]; r = float(np.sqrt(s_[3] + c @ c))
@@ -128,8 +127,8 @@ for sgn in (1, -1):
     h, w = tex.shape[:2]
     col = tex[np.clip(((1 - uv[:, 1]) * (h - 1)).round().astype(int), 0, h - 1), np.clip((uv[:, 0] * (w - 1)).round().astype(int), 0, w - 1)]
     wgt = np.clip((1 - rho[k]) / (1 - FULL), 0, 1) * (facing & visible & hit)
-    # skin never takes what the input texture shows inside its eye opening: a texel of ours that projects inside the approved outline (where
-    # the input shows the eyeball) by more than IN_MM is left to the nearest texel outside it (the hidden-texel pass below). The colour
+    # skin never takes what the input model painted inside its eye opening: a texel of ours that projects inside the approved outline (where
+    # input shows the eyeball) by more than IN_MM is left to the nearest texel outside it (the hidden-texel pass below). The colour
     # test after this caught only the purest white; mixed white stayed on the lids
     inside_px = OUTLINE[np.clip(Q[:, 1].astype(int), 0, RES - 1), np.clip(Q[:, 0].astype(int), 0, RES - 1)]
     in_eye = inside_px * (Q[:, 2] / F * 1000) > E('IN_MM', 0.1)
@@ -144,8 +143,8 @@ for sgn in (1, -1):
 # colour of the nearest projected texel in 3D within REACH_HID, so the rim's colour wraps round the margin.
 from scipy.spatial import cKDTree
 got = Wt > 0.5
-# where our lid lies over what the input texture shows as the eyeball (its opening a little wider than ours here and there, mostly at the
-# corners), the lid took the white (the eye's white baked onto the lid). Projected texels of the eyeball's white (light, nearly
+# where our lid lies over what the input model painted as the eyeball (its opening a little wider than ours here and there, mostly at the
+# corners), the lid took the white. Projected texels of the eyeball's white (light, nearly
 # grey: chroma under SCL_C, L over SCL_L in Lab) count as not projected, and take the nearest projected skin colour below.
 lab_p = cv2.cvtColor(np.clip(Pc * 255, 0, 255).astype(np.uint8), cv2.COLOR_RGB2LAB).astype(np.float32)
 chroma = np.hypot(lab_p[..., 1] - 128, lab_p[..., 2] - 128); Lp = lab_p[..., 0] * 100 / 255

@@ -40,6 +40,8 @@ for o in [o for o in bpy.data.objects if o.type == 'MESH']:
                 nt.links.remove(l)
             bsdf.inputs['Alpha'].default_value = 1.0
         bsdf.inputs['Roughness'].default_value = 1.0 if o.get('cloth') else 0.6   # cloth: tripo/outfit/fit_outfit.py
+        if o.name == 'tripo_hair' and os.environ.get('HAIR_ROUGH'):   # an input hair mesh, per person
+            bsdf.inputs['Roughness'].default_value = float(os.environ['HAIR_ROUGH'])
         rough_path = os.environ.get('ROUGHNESS', os.path.join(os.path.dirname(out), 'roughness_4k.png'))
         if o.name == 'Human' and os.path.exists(rough_path):
             # glTF metallicRoughness: G = roughness (glossy lips), metalness 0
@@ -58,9 +60,9 @@ for o in [o for o in bpy.data.objects if o.type == 'MESH']:
 # The eyes: the eyeball's broad sheen (roughness 0.6) laid a grey film over the dark iris and hid the pupil (seen on a dark-eyed test head).
 # The eyeball now has no specular; the cornea (the outer shell, its faces on the texture's transparent texels) gets its own
 # clear, glossy material (glTF KHR_materials_transmission + ior), so the reflections are sharp and sit on a smooth surface.
-# CORNEA=0 keeps the old single material.
+# CORNEA=1 turns it on (make_face.sh does; the viewer models keep the single material).
 import numpy as np
-if os.environ.get('CORNEA', '1') != '0':
+if os.environ.get('CORNEA', '0') == '1':
     for o in [o for o in bpy.data.objects if o.type == 'MESH' and 'high-poly' in o.name.lower()]:
         m = o.material_slots[0].material; nt = m.node_tree
         bsdf = next(n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED')
@@ -134,7 +136,6 @@ for exp_name, keys in (ARKIT_MAP if use_arkit else {n: {k: 1.0 for k in ks} for 
                 b.weight = wgt
     print('EXP', exp_name, len(exp.morph_target_binds), 'arkit' if use_arkit else '')
 preset.blink.is_binary = False
-
 if os.environ.get('LOOKAT_EXPR') and use_arkit:   # the gaze through the eyeLook keys: VRM's lookAt works in any app
     LOOK = {'look_up': {'eyeLookUpLeft': 1, 'eyeLookUpRight': 1}, 'look_down': {'eyeLookDownLeft': 1, 'eyeLookDownRight': 1},
             'look_left': {'eyeLookOutLeft': 1, 'eyeLookInRight': 1}, 'look_right': {'eyeLookInLeft': 1, 'eyeLookOutRight': 1}}

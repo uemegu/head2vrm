@@ -1,9 +1,9 @@
 """Close orthographic front renders of both eyes, unlit (the textures' own colours), all from one camera:
-  <out>_tripo.png  the input head (its mesh in the MPFB frame, tripo_in_mpfb.npz + tripo_basecolor.png)
+  <out>_tripo.png  the input's head (its mesh in the MPFB frame, tripo_in_mpfb.npz + tripo_basecolor.png)
   <out>_mpfb.png   the fitted MPFB head (Human, eyeballs, lashes)
   <out>_mask.png   the same with the eyeballs pure magenta and no lashes: the visible opening
 blender -b X.blend -P eye_render.py -- OUT_PREFIX TRIPO_NPZ TRIPO_PNG   (X.blend: warped_e0/textured; its shape keys are set to 0)
-Camera: centred between the eyeballs, 2 px per 0.05 mm (RES px over WIDTH m); VIEW=tripo: the viewer's input-model view instead.
+Camera: centred between the eyeballs, 2 px per 0.05 mm (RES px over WIDTH m); VIEW=tripo: the viewer's input view instead.
 MASK_ONLY=1 TRIPO_TOO=1: the input head and the mask from one camera; INNER=1: the lids' inner faces cyan in the mask. <out>_cam.json: the camera."""
 import bpy, sys, mathutils, numpy as np
 out, tnpz, tpng = sys.argv[sys.argv.index('--') + 1:]
@@ -41,8 +41,7 @@ c = np.array([float(v) for v in os.environ["CAM_CENTRE"].split(",")]) if os.envi
 d = np.load(tnpz)
 me = bpy.data.meshes.new('tri'); me.from_pydata(d['co'].tolist(), [], d['tris'].tolist()); me.update()
 uvl = me.uv_layers.new()
-for poly in me.polygons:
-    for k, li in enumerate(poly.loop_indices): uvl.data[li].uv = d['tuv'][poly.index][k]
+uvl.data.foreach_set('uv', np.asarray(d['tuv'], np.float32).reshape(-1))   # loops in from_pydata's order; was a per-loop d['tuv'] read (the whole array each time: 10+ min at 330k faces)
 tri = bpy.data.objects.new('tri', me); sc.collection.objects.link(tri)
 mat = bpy.data.materials.new('t'); mat.use_nodes = True; nt = mat.node_tree
 tx = nt.nodes.new('ShaderNodeTexImage'); tx.image = bpy.data.images.load(tpng); tx.interpolation = 'Cubic'
@@ -52,7 +51,7 @@ sc.render.engine = 'BLENDER_EEVEE'; sc.view_settings.view_transform = 'Standard'
 sc.render.resolution_x, sc.render.resolution_y = RES_X, RES_Y
 w = bpy.data.worlds.new('w'); sc.world = w; w.color = (0.1, 0.1, 0.1)
 cam = bpy.data.objects.new('c', bpy.data.cameras.new('c')); sc.collection.objects.link(cam); sc.camera = cam
-VIEW = os.environ.get('VIEW')   # 'tripo': the viewer's input-model view camera (viewer.js VIEWS.tripo): 7.94 x the pupils' spacing from
+VIEW = os.environ.get('VIEW')   # 'tripo': the viewer's "input と同じ" camera (viewer.js VIEWS.tripo): 7.94 x the pupils' spacing from
                                 # the irises' front, aimed 0.59 x that spacing below the eyes, raised 10.4 deg, 23.6 deg high
 if VIEW == 'tripo':
     k_, below, elev, fov = 7.94, 0.59, np.radians(float(os.environ.get('ELEV', 10.4))), np.radians(23.6)

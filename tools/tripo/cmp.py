@@ -1,4 +1,4 @@
-"""Stack the r_<view>_<tripo|mpfb>.png renders into comparison sheets (top the input head, bottom MPFB)."""
+"""Stack the r_<view>_<tripo|mpfb>.png renders into comparison sheets (top input, bottom MPFB)."""
 import sys
 from PIL import Image, ImageDraw
 d = sys.argv[1]

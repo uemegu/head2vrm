@@ -1,4 +1,4 @@
-"""Topology-driven eyelid opening refinement & smooth 2-pass curve subdivision for MPFB/Tripo VRMs.
+"""Topology-driven eyelid opening refinement & smooth 2-pass curve subdivision for MPFB/input VRMs.
 
 Usage:
     python subdivide_eyelids.py IN.vrm OUT.vrm

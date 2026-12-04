@@ -1,8 +1,8 @@
-"""The nose onto the input head's own nose (NOSE_FIT in run.sh).
+"""The nose onto the input head's own nose.
 python nose_fit.py OUT_DIR       -> OUT_DIR/nose_delta.npz (seam_apply.py format)
 
-Why: on one test head the nose looked bulbous and the nostrils' dark showed on its surface. After tripo_fit.py the tip stood
-2-3 mm short of the input's and its lobule 4-5 mm wider each side at the nostrils' height (seen in cross-sections),
+after tripo_fit.py the tip stood
+2-3 mm short of the input's and its lobule 4-5 mm wider each side at the nostrils' height,
 so the tip read round; and as the skin takes each texel's colour from the closest input point, the swollen alae took the dark of
 the input's nostrils and alar creases onto their outer surface. Here every outward-facing vertex near the nose (within R mm of the
 tip, MediaPipe 1 through corr.npz; above the upper lip) is pulled to the closest point of the input surface where that surface faces
@@ -79,7 +79,7 @@ fade = np.clip((R - dist_tip) / FADE, 0, 1) ** 2
 fade *= np.clip((V0[:, 2] - lip_z - E('NOSE_LIP', 4) / 1000) / FADE, 0, 1) ** 2   # also over the region's lower edge (a hard edge left a crease above the lip)
 print('NOSE region %d vertices (R %.0f mm)' % (region.sum(), R * 1000))
 # the nostrils are not pulled: the input's are shallow painted dents, and pulling the base's nostril rims onto their floor lifted
-# them 2.8 mm into the nose (a lump in the left nostril). Faces turned down (normal z under -NOSE_DOWN) beside the columella
+# them 2.8 mm into the nose. Faces turned down (normal z under -NOSE_DOWN) beside the columella
 # (|x - tip x| over NOSE_COL mm) only follow
 n0 = vnormals(V0)
 nostril = (n0[:, 2] < -E('NOSE_DOWN', 0.5)) & (np.abs(V0[:, 0] - tip[0]) > E('NOSE_COL', 4) / 1000)

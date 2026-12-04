@@ -1,23 +1,23 @@
-"""The lips painted, not copied: a smooth colour field measured on the input texture's lips, its fine lines kept, no painted gloss or seam
+"""The lips painted, not copied: a smooth colour field measured on the input's lips, its fine lines kept, no painted gloss or seam
 shadow, and the lips' inner sides the colour of wet lip.   any face, after mouth_arap.py (it reads the approved mouth lines, the seam
 curve and the lid-fit camera)
 python lip_paint.py OUT_DIR SKIN_IN SKIN_OUT
 
-Why (the lips are painted here so they still look right when the mouth opens): the input texture
-shows a closed mouth on one surface, its seam's dark line, its light and a white gloss streak included. Copied onto our lips it gave
+Why: input
+painted a closed mouth on one surface, its seam's dark line, its light and a white gloss streak included. Copied onto our lips it gave
 a pale band above the seam and a ragged seam, and with the mouth open the lips' inner sides showed skin colour and white.
 - Where (in the lid-fit camera): the lips lie between the approved outer lines (splines through their points); the seam is
   mouth_arap.py's curve. Each point has lip coordinates: u along the mouth (0 left corner, 1 right), v across a lip (0 at the seam,
   1 at its outer line).
-- Colour: the input head's lips (lidfit/warp/v0_tripo.png, unlit) sampled at many (u, v) of each lip (a 3x3 median in Lab), leaving out the
+- Colour: the input's lips (lidfit/warp/v0_tripo.png, unlit) sampled at many (u, v) of each lip (a 3x3 median in Lab), leaving out the
   gloss (lighter than LIGHT over the lip's median and paler) and the seam band (v < V_SEAM) and the border (v > V_EDGE); per lip and
   channel, a least-squares surface (degree DU in u, DV in v), refitted without the worst residuals. No line is drawn on the seam:
-  the seam's shadow is left to the light (a drawn seam line is not needed; the shading makes it).
+  the seam's shadow is left to the light.
 - Fine lines: the input's lightness minus its blur (sigma DETAIL_S px), times DETAIL, except on the gloss and the seam band.
 - The border: the lip colour fades into the skin over EDGE_W px across the outer line (the input's redness falls over about that).
 - The inner sides: texels the camera does not see, within INNER mm of the seam rows, take the seam-side lip colour turning to wet lip
   (Lab: lightness x WET_L, a* + WET_A) by WET_MM, fading out to the texture as it was by INNER.
-Writes SKIN_OUT and OUT_DIR/mouthfit/lip_paint_check.jpg (the input head, its field, the field with lines, as seen from the camera).
+Writes SKIN_OUT and OUT_DIR/mouthfit/lip_paint_check.jpg (input, its field, the field with lines, as seen from the camera).
 """
 import json
 import os
@@ -73,7 +73,7 @@ def lip_uv(x, y):
     return u, v, lip, inside
 
 
-# --- the colour field, measured on the input head
+# --- the colour field, measured on input
 tri = cv2.imread(f'{O}/lidfit/warp/v0_tripo.png')[..., :3]
 lab = cv2.cvtColor(tri, cv2.COLOR_BGR2LAB).astype(np.float32)
 lab_med = cv2.medianBlur(cv2.cvtColor(tri, cv2.COLOR_BGR2LAB), 3).astype(np.float32)
@@ -115,9 +115,9 @@ def base_field(u, v, side):
     return A @ fields[side].T
 
 
-# ACROSS (without it the lips looked flat in colour): the viewer's B set shows the lips unlit, so the dark by the seam and the
+# ACROSS: the viewer's B set shows the lips unlit, so the dark by the seam and the
 # border's fade, left out above for the light to make, never showed (the lower lip's L* spread 4.3 against the input's 16.4).
-# The input's own profile across each lip is put back: per lip, the median of the input minus the field above in bins of v (0 seam .. 1
+# the input's own profile across each lip is put back: per lip, the median of input minus the field above in bins of v (0 seam .. 1
 # outer line), over the middle of the mouth (u 0.15-0.85, the gloss left out), added at every u. One curve across, not a surface:
 # a degree-4 surface in both u and v ran off at the corners (L* 121 at the upper lip's right corner, -6 at the lower lip's left).
 ACROSS = E('ACROSS', 0)
@@ -131,6 +131,11 @@ if ACROSS:
         for ch in range(3):
             ok_ = ~np.isnan(p[:, ch]); p[:, ch] = np.interp(prof_v, prof_v[ok_], p[ok_, ch])
         profs[side] = gaussian_filter(p, (0.8, 0), mode='nearest')
+        # ACROSS_FROM: the input's profile darkens
+        # toward the seam; opened, that shows as a dark band on both lips. Below ACROSS_FROM the
+        # profile keeps its value there (the border's fade stays, the seam's shadow is left to the light and lip_finish.py)
+        af = E('ACROSS_FROM', 0)
+        if af > 0: k0 = int(round(af * 40)); profs[side][:k0] = profs[side][k0]
         print('LIP_PAINT across %s lip: L* added at v 0 / .1 / .5 / .9 / 1: %s' % ('upper' if side > 0 else 'lower',
               ' / '.join('%+.1f' % (profs[side][k, 0] * 100 / 255) for k in (0, 4, 20, 36, 40))))
 
@@ -149,10 +154,9 @@ seam_px = np.abs((gy[by0:by1, bx0:bx1] + 0.5) - seam_y(gx[by0:by1, bx0:bx1] + 0.
 dm[seam_px] = 0
 dmask = cv2.GaussianBlur(dmask, (0, 0), 1.5)
 detail *= dmask * DETAIL
-# the sparkle (SPARKLE): a reference face's lips glint from the fine light streaks painted on its lower lip, kept
-# in its texture. Another test head's texture has the same streaks in the same place, 2.3 times as strong (lightness above its 6 px blur, 99th
-# percentile: reference 4.2, test head 9.9) and bluish white (b 4 against the lip's 11; the reference's keep the lip's b). Inside the gloss found above
-# they come back at SPARKLE of their strength (0.43 matched the reference in the texture but vanished in the viewer: the test head's texture holds 0.25 mm a texel, the reference's 0.07 mm; 1.0 kept), on the painted lip's own colour, a little less red (SPARKLE_A per unit of lightness)
+# the sparkle:
+# in its texture. Inside the gloss found above
+# they come back at SPARKLE of their strength, on the painted lip's own colour, a little less red (SPARKLE_A per unit of lightness)
 SPARKLE, SPARKLE_A = E('SPARKLE_TRIPO', 0), E('SPARKLE_A', 1.0)   # off: drawn lines below instead
 sparkle = np.zeros((H, W), np.float32)
 hp_full = lab[..., 0] - cv2.GaussianBlur(lab[..., 0], (0, 0), 6)
@@ -216,9 +220,64 @@ ix = np.clip(Q[:, 0].astype(int) - box[0], 0, Z.shape[1] - 1); iy = np.clip(Q[:,
 visible = Q[:, 2] <= Z[iy, ix] + 0.0004
 col, wgt = lip_colour(Q[:, 0], Q[:, 1])
 wgt *= visible
+# the texels' lip coordinates (u along the mouth, v from the seam to the outline, which lip, px inside the outline) for pipeline/lip_draw.py
+_u, _v, _side, _in = lip_uv(Q[:, 0], Q[:, 1])
+np.savez(f'{O}/mouthfit/lip_coords.npz', ys=ys, xs=xs, u=_u, v=_v, side=_side, inside=_in)
 Wt = np.zeros(have.shape, np.float32); Pc = np.zeros(img.shape, np.float32)
 rgb = cv2.cvtColor(np.clip(col, 0, 255).astype(np.uint8)[None], cv2.COLOR_LAB2RGB)[0].astype(np.float32) / 255
 Wt[ys, xs] = wgt; Pc[ys, xs] = rgb
+# LIP_MODE=deshade: the lips stay the
+# texture's own (its colour, creases and light; repainted as one smooth field they read flat and too pink), less the closed mouth's
+# shadow. On the texture itself: the lips' profile across each lip (median Lab in bins of v over the middle of the mouth, as ACROSS
+# above), and below ACROSS_FROM every texel gets the profile's value there minus its own height's, fading out at the corners. The
+# inner sides take the texture's lip colour just past that height.
+DESHADE = os.environ.get('LIP_MODE') == 'deshade'
+if DESHADE:
+    af = E('ACROSS_FROM', 0.4) or 0.4; k0 = int(round(af * 40))
+    uq, vq, sq, iq = lip_uv(Q[:, 0], Q[:, 1])
+    tl = cv2.cvtColor(img[ys, xs][None].astype(np.float32), cv2.COLOR_RGB2LAB)[0]   # L 0-100
+    dprof, tcol = {}, {}
+    for side_ in (1, -1):
+        m = visible & (sq == side_) & (iq > 0) & (uq > 0.15) & (uq < 0.85) & (vq <= 1)
+        b_ = np.clip((vq[m] * 40).round().astype(int), 0, 40)
+        p = np.array([np.median(tl[m][b_ == k], 0) if (b_ == k).sum() > 8 else np.full(3, np.nan) for k in range(41)])
+        for ch in range(3):
+            ok_ = ~np.isnan(p[:, ch]); p[:, ch] = np.interp(prof_v, prof_v[ok_], p[ok_, ch])
+        p = gaussian_filter(p, (0.8, 0), mode='nearest')
+        d = np.zeros_like(p); d[:k0] = p[k0] - p[:k0]; dprof[side_] = d
+        # the lip's colour just past the shadow, along the mouth (for the inner sides)
+        m2 = visible & (sq == side_) & (iq > 0) & (vq >= af) & (vq <= af + 0.2)
+        ub = np.clip((uq[m2] * 10).astype(int), 0, 9)
+        c = np.array([np.median(tl[m2][ub == k], 0) if (ub == k).sum() > 4 else np.full(3, np.nan) for k in range(10)])
+        for ch in range(3):
+            ok_ = ~np.isnan(c[:, ch]); c[:, ch] = np.interp(np.arange(10), np.arange(10)[ok_], c[ok_, ch])
+        tcol[side_] = c
+        print('LIP_PAINT deshade %s lip: L* added at v 0 / .1 / .2 / .3: %s' % ('upper' if side_ > 0 else 'lower',
+              ' / '.join('%+.1f' % d[k, 0] for k in (0, 4, 8, 12))))
+    # front-facing as a weight, not a switch: the depth behind the front surface along the camera's ray, 0.2-1.2 mm (the
+    # per-texel visibility test cut a stepped edge along the rim)
+    behind_all = np.nan_to_num(Q[:, 2] - Z[iy, ix], posinf=1.0, nan=1.0)
+    fw = 1 - np.clip((behind_all - 0.0002) / 0.001, 0, 1); fw = fw * fw * (3 - 2 * fw)
+    cw = np.nan_to_num(np.clip(np.minimum(uq, 1 - uq) * (x1 - x0) / (EDGE_W * 0.5), 0, 1) * fw * (sq != 0))
+    # lifting each height by the profile overshot right at the seam (the profile's first bins hold the seam's line: +40 L*, a
+    # pale streak and a pale band on the opened lips). Instead, toward the seam the texel turns into the lip's own colour just
+    # past the shadow at its u (tcol), its fine lines (lightness above a 2.5-texel blur, clipped) kept
+    Lfull = cv2.cvtColor(img.astype(np.float32), cv2.COLOR_RGB2LAB)[..., 0]
+    # the blur over the visible lip's own texels only: across the rim the texture turns to the bake's dark inside, and a plain blur
+    # made the rim's texels a fine bright line (+8 L*, stepped like the texels) on the closed lower lip's top
+    lm_ = np.zeros(have.shape, np.float32); lm_[ys[visible & (sq != 0)], xs[visible & (sq != 0)]] = 1; lm_ *= (Lfull > 40)   # not the bake's dark inside let through at the rim
+    Lb_ = cv2.GaussianBlur(Lfull * lm_, (0, 0), 2.5) / np.maximum(cv2.GaussianBlur(lm_, (0, 0), 2.5), 1e-3)
+    fine_ = np.clip((Lfull - Lb_)[ys, xs], -6, 6) * lm_[ys, xs]
+    tgt = np.zeros_like(tl)
+    for side_ in (1, -1):
+        mm = sq == side_
+        tgt[mm] = np.stack([np.interp(uq[mm] * 10 - 0.5, np.arange(10), tcol[side_][:, ch]) for ch in range(3)], -1)
+    tgt[:, 0] += 0.8 * fine_
+    wv = 1 - np.clip((vq - 0.3 * af) / (0.7 * af), 0, 1); wv = (wv * wv * (3 - 2 * wv))[:, None]
+    tl = tl * (1 - wv) + tgt * wv
+    deshaded = cv2.cvtColor(tl[None].astype(np.float32), cv2.COLOR_LAB2RGB)[0]
+    WtVis = Wt.copy()   # the lips' mask still names them (lip_inner_paint.py reads their colour there, tripo_rough.py their gloss)
+    Wt[ys, xs] = 0   # the visible lips are not painted over
 # the inner sides: hidden texels near the seam rows
 rows_ = np.array(list(sc['rowU']) + list(sc['rowL']))
 tree = cKDTree(Vm[rows_])
@@ -232,6 +291,10 @@ side = np.where(np.isin(rows_[j_[ok]], sc['rowU']), 1, -1)
 ur = np.clip((rq[:, 0] - x0) / (x1 - x0), 0, 1)
 # the inner sides (seen with the mouth open) take the lip without the seam's dark (ACROSS adds it to the outside only)
 seam_col = np.where((side > 0)[:, None], field(ur, np.zeros_like(ur), 1, False), field(ur, np.zeros_like(ur), -1, False))
+if DESHADE:   # the texture's own lip colour (Lab float -> OpenCV's 8-bit scale)
+    tc = np.where((side > 0)[:, None], np.stack([np.interp(ur * 10 - 0.5, np.arange(10), tcol[1][:, ch]) for ch in range(3)], -1),
+                  np.stack([np.interp(ur * 10 - 0.5, np.arange(10), tcol[-1][:, ch]) for ch in range(3)], -1))
+    seam_col = np.stack([tc[:, 0] * 255 / 100, tc[:, 1] + 128, tc[:, 2] + 128], -1)
 wet = seam_col.copy(); wet[:, 0] *= WET_L; wet[:, 1] += WET_A
 a = np.clip(d_ / WET_MM, 0, 1)[:, None]
 inner_col = seam_col * (1 - a) + wet * a
@@ -243,9 +306,39 @@ Hv = have.astype(np.float32)
 Ws = gaussian_filter(Wt, 1.5) / np.maximum(gaussian_filter(Hv, 1.5), 1e-6) * Hv * (Wt > 0)
 Pc_s = gaussian_filter(Pc * Wt[..., None], (1.0, 1.0, 0)) / np.maximum(gaussian_filter(Wt, 1.0), 1e-6)[..., None]
 out = img * (1 - Ws[..., None]) + Pc_s * Ws[..., None]
-# gloss lines drawn by us (GLOSS_LINES; the lips need not be the input texture, so the gloss is drawn rather than copied).
-# A reference face's lips glint from short fine light dashes along the lip's vertical lines over the upper half of the lower lip; the input's own
-# (on another test head) came out as soft blobs, being 0.1-0.2 mm wide on a texture of 0.25 mm a texel and blurred twice on the way. These are
+if DESHADE:   # only where it applies (texels far outside the lips' frame can give nan from lip_uv's extrapolation)
+    k_ = (cw > 0) & np.isfinite(deshaded).all(1)
+    out[ys[k_], xs[k_]] = out[ys[k_], xs[k_]] * (1 - cw[k_, None]) + deshaded[k_] * cw[k_, None]
+    # where the visible lip meets the painted inner side (the camera's visibility decides which) a jagged line and a few dark
+    # texels of the input's seam were left; texels within SEAM_MED mm of the seam rows take the median of their 5x5 neighbourhood
+    sm_mm = E('SEAM_MED', 1.2) / 1000
+    if sm_mm > 0:
+        dS, _ = tree.query(pos[ys, xs]); r_ = dS < sm_mm
+        from scipy.ndimage import median_filter
+        yb0, yb1, xb0, xb1 = ys[r_].min() - 3, ys[r_].max() + 4, xs[r_].min() - 3, xs[r_].max() + 4
+        sub = out[yb0:yb1, xb0:xb1]
+        mf = np.stack([median_filter(sub[..., c], size=5, mode='nearest') for c in range(3)], -1)
+        ok2 = np.ones(r_.sum(), bool)
+        out[ys[r_][ok2], xs[r_][ok2]] = mf[ys[r_] - yb0, xs[r_] - xb0][ok2]
+        print('LIP_PAINT deshade seam median: %d texels' % ok2.sum())
+    # dark specks of the input's seam a little further out (on the closed mouth's rims): within SPECK_MM of the seam rows, texels darker
+    # than their 7x7 median by more than SPECK_DL L* take the median
+    sp_mm = E('SPECK_MM', 3.0) / 1000
+    if sp_mm > 0:
+        from scipy.ndimage import median_filter
+        dS2, _ = tree.query(pos[ys, xs]); r2 = dS2 < sp_mm
+        yb0, yb1, xb0, xb1 = ys[r2].min() - 4, ys[r2].max() + 5, xs[r2].min() - 4, xs[r2].max() + 5
+        sub = out[yb0:yb1, xb0:xb1].astype(np.float32)
+        mf = np.stack([median_filter(sub[..., c], size=7, mode='nearest') for c in range(3)], -1)
+        Ls = cv2.cvtColor(sub, cv2.COLOR_RGB2LAB)[..., 0]; Lm = cv2.cvtColor(mf, cv2.COLOR_RGB2LAB)[..., 0]
+        yy2, xx2 = ys[r2] - yb0, xs[r2] - xb0
+        dk = (Lm[yy2, xx2] - Ls[yy2, xx2]) > E('SPECK_DL', 8)
+        out[ys[r2][dk], xs[r2][dk]] = mf[yy2[dk], xx2[dk]]
+        print('LIP_PAINT deshade seam specks: %d texels' % dk.sum())
+    print('LIP_PAINT deshade texels %d (nan skipped %d)' % (k_.sum(), ((cw > 0) & ~np.isfinite(deshaded).all(1)).sum()))
+# gloss lines drawn by us.
+# the input's own
+#  came out as soft blobs, being 0.1-0.2 mm wide on a texture of 0.25 mm a texel and blurred twice on the way. These are
 # evaluated at each visible texel from the lip's own (u, v) frame, unblurred: GL_N dashes, centres about u 0.5 (sd GL_USD) and
 # v GL_V (sd 0.08) below the seam, GL_LEN mm long (0.4-1.0 x), GL_W mm wide (a Gaussian), leaning out from the middle as the lip's
 # lines fan, each GL_L x (0.4-1) of lightness (CIE) added on the lip's own colour, a little less red (SPARKLE_A per unit)
@@ -266,7 +359,7 @@ if E('GLOSS_LINES', 1):
             along = np.clip(1 - np.abs(dy) / (glen[k] / 2), 0, 1) ** 0.5
             out_ = np.maximum(out_, gb[k] * np.exp(-dx ** 2 / (2 * gw ** 2)) * along)
         return out_ * (side < 0) * (inside > 2)
-    if os.environ.get('GLOSS_FROM'):   # another face's own lines (gloss_from.py; by default the reference face's, data/gloss_aoi.npz), lower lip, at the same (u, v)
+    if os.environ.get('GLOSS_FROM'):   # another face's own lines, lower lip, at the same (u, v)
         from scipy.ndimage import map_coordinates
         gf = np.load(os.environ['GLOSS_FROM']); gL, gA = gf['dL_lower'], gf['dA_lower']
         GF_L, GF_A = E('GF_L', 1.0), E('GF_A', 1.0)
@@ -290,6 +383,6 @@ if E('GLOSS_LINES', 1):
     rgb2 = cv2.cvtColor(np.clip(lab2, 0, 255).astype(np.uint8).reshape(by1 - by0, bx1 - bx0, 3), cv2.COLOR_LAB2BGR).astype(np.float32)
     w2 = wl.reshape(by1 - by0, bx1 - bx0, 1)
     cv2.imwrite(f'{O}/mouthfit/gloss_lines_check.jpg', cv2.resize((crop * (1 - w2) + rgb2 * w2).astype(np.uint8), None, fx=3, fy=3, interpolation=cv2.INTER_CUBIC))
-np.save(f'{O}/mouthfit/lip_mask.npy', Ws.astype(np.float16))   # where the lips are painted: tripo_rough.py LIP_MASK makes them glossy
+np.save(f'{O}/mouthfit/lip_mask.npy', (np.maximum(Ws, WtVis) if DESHADE else Ws).astype(np.float16))   # where the lips are painted: tripo_rough.py LIP_MASK makes them glossy
 Image.fromarray((np.clip(out, 0, 1) * 255).round().astype(np.uint8)).save(dst)
 print('LIP_PAINT wrote', dst)

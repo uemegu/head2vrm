@@ -1,11 +1,11 @@
 """The lids' visible edges put on the input head's own eye outline by an as-rigid-as-possible deformation.   any face
 python lid_arap.py OUT_DIR          (cwd: tripo/; run.sh calls it with LID_FIT=1; CHECK=1 only draws what is extracted)
 
-The view: lid_render.py VIEW=tripo, the viewer's input-model view camera. The target: MediaPipe's eye contour on the input head
+The view: lid_render.py VIEW=tripo, the viewer's camera for comparing with the input model. The target: MediaPipe's eye contour on the input head
 rendered from it, one smooth line per lid (upper: cubic, lower: a quadratic Bezier bow), the ends on the corners. A person
 approves these lines first (run.sh; CHECK=1 writes lidfit/check.jpg, check_corners.jpg and check_lines.txt).
 
-Why ARAP (Codex, 2026-11-09, consult/lid_corner_answer.md): moving lid vertices up and down only could not shorten MPFB's
+Why ARAP: moving lid vertices up and down only could not shorten MPFB's
 longer outer corner; squeezing the slit shut tore the corner into fragments (lid_fit.py, 30 rounds, max gap stuck at 3.57 mm).
 How:
 1. The margin, once, on the mesh before any move: Human's vertices facing out next to ones facing the eyeball, round each
@@ -109,7 +109,7 @@ SCLERA_FRAC = float(os.environ.get("SCLERA_FRAC", 0.25))   # 0.5 stopped 1.5 mm 
 
 def caruncle_end(up, lo, img):
     """MediaPipe's inner corner is the caruncle's tip, but the base mesh has no caruncle: inside the opening there the eyeball's
-    white showed as a wedge where the input texture shows pink. Walk from that tip towards the eye's middle along the
+    white showed as a wedge where the input model painted pink. Walk from that tip towards the eye's middle along the
     opening; the corner is where SCLERA_FRAC of the column between the lids is sclera (light, little colour) for 3 pixels running.
     up / lo: the ring's points, inner corner last. Returns the new inner corner, or None."""
     tip, other = up[-1], up[0]
@@ -137,7 +137,7 @@ tripo_img = cv2.imread(f'{W}/v0_tripo.png')
 
 def outer_tip(up, lo, img):
     """MediaPipe's outer corner can sit past and below the white's tip, on the line where the lash line and the waterline run on
-    (on one test head the left eye's outer corner came out 1.1 mm low). The corner goes to the tip of the input's painted white: of the
+. The corner goes to the tip of the input's painted white: of the
     white pixels (Lab chroma < 9, L > 45 of 100) within 30 px of the corner, the outermost along the eye's axis (the median of the
     outer 3%). up / lo: the ring's points, outer corner first. Returns the new corner or None."""
     o, i = up[0], up[-1]
@@ -158,7 +158,7 @@ def outer_tip(up, lo, img):
 eyes = []
 for up_ids, lo_ids in RINGS:
     up, lo = lm[list(up_ids)], lm[list(lo_ids)]
-    if os.environ.get('OUTER_TIP', '0') == '1':   # off: near the corner the white, the pink and the skin overlap in colour (chroma 12-20 for all three on one test head)
+    if os.environ.get('OUTER_TIP', '0') == '1':   # off: near the corner the white, the pink and the skin overlap in colour
         outer_first = up_ids[0] in (33, 263)                 # 33 / 263: MediaPipe's outer corners
         u_, l_ = (up, lo) if outer_first else (up[::-1], lo[::-1])
         tip = outer_tip(u_, l_, tripo_img)
@@ -168,8 +168,7 @@ for up_ids, lo_ids in RINGS:
             print('target outer corner: %.0f,%.0f -> white tip %.0f,%.0f (%.1f px)' % (*u_[0], *tip, np.linalg.norm(tip - u_[0])))
             u_ = np.vstack([tip, u_[keep_u]]); l_ = np.vstack([tip, l_[keep_l]])
         up, lo = (u_, l_) if outer_first else (u_[::-1], l_[::-1])
-    # a person's correction of the corners at the check (lidfit/corner_adjust.txt: "EYE CORNER DX DY" per line, EYE 0 = the
-    # screen-left eye, CORNER outer|inner, px in this camera; e.g. an outer corner that came out too low)
+    # a person's correction of the corners at the check
     adj_f = f'{L}/corner_adjust.txt'
     if os.path.exists(adj_f):
         ei_ = len(eyes)
@@ -190,7 +189,7 @@ for up_ids, lo_ids in RINGS:
                 keep_u[which] = True; keep_l[which] = True   # the moved corner itself (which may be -1)
                 up, lo = up[keep_u], lo[keep_l]
                 print('target %s corner of eye %d moved by %s px by hand -> %.0f,%.0f' % (row[1], ei_, row[2:], *pt))
-    if os.environ.get('CARUNCLE', '0') == '1':   # off by default: on one test head it cut 3.7 mm where the caruncle is ~1 mm (shaded white read as not white), so the white shrank and the eye looked small
+    if os.environ.get('CARUNCLE', '0') == '1':   # off by default:
         inner_last = up_ids[-1] in (133, 362)                # 133 / 362: MediaPipe's inner corners
         if not inner_last:
             up, lo = up[::-1], lo[::-1]
@@ -209,13 +208,13 @@ for up_ids, lo_ids in RINGS:
     x0, x1 = sorted((up[0, 0], up[-1, 0]))
     fu0, fl0 = (lambda c_: lambda x: np.polyval(c_, x))(cu), bow(lo)
     if os.environ.get('INSET', '1') == '1':
-        # MediaPipe's contour runs on the lash line above and under the waterline below: inside it the input texture shows the lid's grey rim
+        # MediaPipe's contour runs on the lash line above and under the waterline below: inside it the input model painted the lid's grey rim
         # (above) and the pink waterline (below), and the eyeball only shows within those. Fitting the opening to the contour bared
         # the eyeball over both and the eyes looked wide open. Per eye, measured in the picture:
         # du = rows from the upper line down to the iris (lightness falls below 3/4 of the rim's), over the middle of the eye;
         # dl = rows from the lower line up to where it is no longer pink (a* 5 under the waterline's) or reaches the iris.
-        # PER COLUMN (the white under the lid line should stay eyeball white, not turn to skin): one inset measured over the
-        # iris and used across the whole width covered the white painted right under the line by the corners. Now each column
+        # PER COLUMN: one inset measured over the
+        # iris and used across the whole width covered the white the input model painted right under the line by the corners. Now each column
         # goes in only to where the input's eyeball begins: the white (chroma < 9, L > 30 of 100) or the iris (L < 28); below, past the
         # pink waterline to the white (chroma < 9, L > 45) or the iris (L < 35). Smoothed along the eye (median, then mean, 9 px).
         labi = cv2.cvtColor(tripo_img, cv2.COLOR_BGR2LAB).astype(np.float32)
@@ -252,10 +251,36 @@ for up_ids, lo_ids in RINGS:
         e0 = float(fl0(np.array([x0]))[0] - np.polyval(cu2, x0)); e1 = float(fl0(np.array([x1]))[0] - np.polyval(cu2, x1))
         fu0 = (lambda c_, a_, b_: lambda x: np.polyval(c_, x) + a_ + (b_ - a_) * (np.asarray(x, float) - x0) / (x1 - x0))(cu2, e0, e1)
     # a person's lift of the upper line at the check (UP_RAISE px at the middle, 0 at the corners, 4t(1-t);
-    # e.g. when the upper line should sit a little higher)
+    # )
     ur_ = E_('UP_RAISE', 0)
     if ur_:
         fu0 = (lambda f_, a_, b_: lambda x: f_(x) - ur_ * 4 * np.clip((np.asarray(x, float) - a_) / (b_ - a_), 0, 1) * (1 - np.clip((np.asarray(x, float) - a_) / (b_ - a_), 0, 1)))(fu0, x0, x1)
+    # LO_OUT=1: MediaPipe's lower
+    # contour ran across the input's painted white, up to 12 px above where the white meets the pink lower rim. The white is found as one
+    # region (Lab L > 42 of 100, chroma < LO_OUT_C 17: here a warm white of chroma 10-13, the rim 20+; the largest connected piece in a
+    # box round the eye), and each column's line goes down to just under its lowest white pixel (never up). Columns without white
+    # keep the line; the corners stay. Refitted as one quartic with the corners pinned (a bow could not follow the white's tilt)
+    if os.environ.get('LO_OUT', '0') == '1':
+        from scipy import ndimage
+        labo = cv2.cvtColor(tripo_img, cv2.COLOR_BGR2LAB).astype(np.float32)
+        Lo_ = labo[..., 0] * 100 / 255; Co_ = np.hypot(labo[..., 1] - 128, labo[..., 2] - 128)
+        xa, xb = int(x0) - 5, int(x1) + 6
+        xs_ = np.linspace(x0, x1, 61)
+        ya = int(min(fu0(xs_).min(), fl0(xs_).min())) - 5; yb = int(fl0(xs_).max()) + int(E_('LO_OUT_MAX', 20))
+        wm = (Lo_[ya:yb, xa:xb] > 42) & (Co_[ya:yb, xa:xb] < E_('LO_OUT_C', 17))
+        lab_, n_ = ndimage.label(wm)
+        if n_:
+            wm = lab_ == 1 + np.argmax(ndimage.sum(wm, lab_, range(1, n_ + 1)))
+            low = np.array([ya + np.nonzero(wm[:, int(round(x)) - xa])[0].max() + 1 if wm[:, int(round(x)) - xa].any() else -1 for x in xs_], float)
+            cur = fl0(xs_)
+            tgt = np.where(low > cur, low + E_('LO_OUT_PAD', 1.5), cur)   # a little past the last white pixel: the quartic smooths it back
+            tgt[0], tgt[-1] = cur[0], cur[-1]
+            from scipy.ndimage import median_filter
+            tgt[1:-1] = np.maximum(median_filter(tgt, 5, mode='nearest')[1:-1], cur[1:-1])
+            w_ = np.ones(len(xs_)); w_[[0, -1]] = 1e3
+            c4 = np.polyfit(xs_, tgt, 4, w=w_)
+            print('target lower line out to the white: median %.1f (max %.1f) px' % (np.median(tgt - cur), (tgt - cur).max()))
+            fl0 = (lambda c_: lambda x: np.polyval(c_, np.asarray(x, float)))(c4)
     eyes.append(dict(fu=fu0, fl=fl0, x0=x0, x1=x1))
     print('target eye: px %.0f..%.0f' % (x0, x1))
 
@@ -491,7 +516,7 @@ P = V0.copy()
 T_full = targets(V0)
 # the lid's back edge (the vertices facing the eyeball next to each margin vertex) goes with it: onto the same view ray, on the
 # ball (+ INNER_GAP). Without it a raised margin left the lid's thickness hanging below it, seen from the camera above as a grey
-# band between the lashes and the eyeball (as marked in a review). INNER=0 turns it off.
+# band between the lashes and the eyeball. INNER=0 turns it off.
 hv_all, T_all = hv, T_full
 if os.environ.get('INNER', '1') == '1':
     nbr_ = {}

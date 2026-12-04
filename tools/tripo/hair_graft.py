@@ -16,6 +16,11 @@ from mathutils.bvhtree import BVHTree
 
 hair_glb, warp, out = sys.argv[sys.argv.index('--') + 1:]
 LIFT, LIFT_REACH, LIFT_BELOW = 0.002, 0.006, 0.09
+# LIFT_BACK=1: behind the ears too. The base mesh's nape stood 2-4.5 cm out of the input's hair, which sank into the
+# neck there, and the back showed the painted scalp as a flat dark band; the hair comes out onto the skin instead (pushing the
+# scalp that far in would dent the neck). LIFT_BACK_REACH: how deep under the skin a hair vertex may be found
+LIFT_BACK = os.environ.get('LIFT_BACK', '0') == '1'
+LIFT_BACK_BELOW, LIFT_BACK_REACH = float(os.environ.get('LIFT_BACK_BELOW', 0.2)), float(os.environ.get('LIFT_BACK_REACH', 0.06))
 w = np.load(warp)
 s, R, t = float(w['scale']), w['rot'], w['trans']
 rig = bpy.data.objects['Human.rig']
@@ -67,9 +72,9 @@ hw = np.array([hair.matrix_world @ Vector(c) for c in co])
 lift = np.zeros_like(hw); held = np.zeros(n, bool)
 for i, h in enumerate(hw):
     h = Vector(h)
-    if h.y > back_y or h.z < eye_z - LIFT_BELOW:           # the head's front, down to the cheeks
+    if (h.y > back_y and not LIFT_BACK) or h.z < eye_z - (LIFT_BACK_BELOW if h.y > back_y else LIFT_BELOW):   # the head's front, down to the cheeks
         continue
-    loc, nrm, _, d = skin_bvh.find_nearest(h, LIFT_REACH)
+    loc, nrm, _, d = skin_bvh.find_nearest(h, LIFT_BACK_REACH if (LIFT_BACK and h.y > back_y) else LIFT_REACH)
     if loc is not None and abs(loc.x) < ear_x and ((h - loc).dot(nrm) < 0 or d < LIFT):   # tufts stay off the ears
         lift[i] = np.array(loc + nrm * LIFT - h); held[i] = True
 hedges = np.array([e.vertices[:] for e in me.edges])
@@ -78,8 +83,34 @@ for _ in range(3):                                         # a falloff ring, so 
     for a_, b_ in ((0, 1), (1, 0)):
         np.add.at(acc, hedges[:, a_], lift[hedges[:, b_]]); np.add.at(cnt, hedges[:, a_], 1)
     lift = np.where(held[:, None], lift, 0.5 * acc / np.maximum(cnt, 1)[:, None])
+# the copies of one point (the glTF splits vertices at every UV seam) move as one: smoothed along the edges separately they parted
+# and the shell cracked open along its seams
+_, wid = np.unique(np.round(hw, 6), axis=0, return_inverse=True); wid = wid.ravel()
+acc = np.zeros((wid.max() + 1, 3)); cnt = np.zeros(wid.max() + 1)
+np.add.at(acc, wid, lift); np.add.at(cnt, wid, 1)
+lift = acc[wid] / cnt[wid][:, None]
 lifted = int(held.sum())
 hw = hw + lift
+# EDGE_SNAP=mm: the part's open rim within that of the skin is laid onto it (0.3 mm over). The rim
+# carries the skin painted round the hairline; standing 2 mm off, it showed a dark slit under itself along the forehead.
+# More reach pulled the front curls' rims down too and smeared the hair, also over the forehead only
+SNAP = float(os.environ.get('EDGE_SNAP', 0)) / 1000
+if SNAP:
+    uses = {}
+    for poly in me.polygons:
+        v_ = [int(wid[i]) for i in poly.vertices]
+        for a_, b_ in zip(v_, v_[1:] + v_[:1]):
+            k_ = (min(a_, b_), max(a_, b_)); uses[k_] = uses.get(k_, 0) + 1
+    rim = {i for e, c in uses.items() if c == 1 for i in e}
+    moved = {}
+    for i in range(n):
+        w_ = int(wid[i])
+        if w_ not in rim: continue
+        if w_ not in moved:
+            loc, nrm, _, d = skin_bvh.find_nearest(Vector(hw[i]), SNAP)
+            moved[w_] = None if loc is None else np.array(loc + nrm * 0.0003)
+        if moved[w_] is not None: hw[i] = moved[w_]
+    print('HAIR rim points laid on the skin', sum(v is not None for v in moved.values()), 'of', len(rim))
 rw = np.linalg.inv(np.array(hair.matrix_world))
 co = hw @ rw[:3, :3].T + rw[:3, 3]
 me.vertices.foreach_set('co', co.ravel()); me.update()
