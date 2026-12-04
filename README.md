@@ -66,9 +66,9 @@ cd head2vrm
 
    ```bash
    NAME=myface
-   HEAD_GLB=/path/to/head.glb        # 髪なしの頭（髪がない、または 1 つの GLB にまとまっている場合はその頭）
-   HAIR_GLB=/path/to/head_hair.glb   # 髪つきの頭（HEAD_GLB と別に用意したときだけ書く）
-   BASE=base_asian                   # 体：base_asian（女性）か base_male（男性）
+   HEAD_GLB="/path/to/head.glb"        # 髪なしの頭（髪がない、または 1 つの GLB にまとまっている場合はその頭）
+   HAIR_GLB="/path/to/head_hair.glb"   # 髪つきの頭（HEAD_GLB と別に用意したときだけ書く）
+   BASE=base_asian                     # 体：base_asian（女性）か base_male（男性）
    ```
 
 3. 実行します。
@@ -129,6 +129,7 @@ python3 -m http.server 5203 --bind 127.0.0.1
 
 - このリポジトリのスクリプトは [MIT License](LICENSE) です。
 - 同梱している素体データ（`tools/mpfb/base_asian/`・`tools/mpfb/base_male/`）は、MakeHuman system assets（CC0）から作成したものです。
+- 仕上げの見本（`tools/finish/ref/` の目・まつ毛・歯・舌・まぶたの肌の画像など）と唇のつやのデータ（`tools/tripo/pipeline/data/gloss_aoi.npz`）は、生成した画像から作った顔のもので、実在の人物は含みません。スクリプトと同じ MIT License で配布します。
 
 次のソフトウェア・モデルはリポジトリに同梱しておらず、それぞれのライセンスに従います。
 

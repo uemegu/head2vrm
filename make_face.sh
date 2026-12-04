@@ -35,8 +35,8 @@ cd "$T"
 if [ -z "$SKIP_RUN" ]; then
   echo "== 準備：顔と髪の部品を見分け、顔を 1 つのメッシュに、頭の傾きを水平に"
   mkdir -p $P/raw; rm -f $P/raw/hair.glb $P/src/hair.glb
-  # 顔の部品：PREP_PARTS を書いたらその最初の部品、書かなければ肌の色がいちばん多い部品（hair/parts.py）
-  HEAD_PART=$( [ -n "$PREP_PARTS" ] && echo "${PREP_PARTS%%:*}" || echo auto ) HAIR_PART=$( [ -n "$HAIR_GLB" ] && echo none || echo ${HAIR_PART:-auto} ) \
+  # 顔の部品：PREP_PARTS を書いたらその最初の部品、HEAD_PART を書いたらその部品、どちらもなければ肌の色がいちばん多い部品（hair/parts.py）
+  HEAD_PART=$( [ -n "$PREP_PARTS" ] && echo "${PREP_PARTS%%:*}" || echo ${HEAD_PART:-auto} ) HAIR_PART=$( [ -n "$HAIR_GLB" ] && echo none || echo ${HAIR_PART:-auto} ) \
     $B -b -P $T/hair/parts.py -- "$HEAD_GLB" $P/raw 2>&1 | q "^PARTS|rror|Traceback"
   if [ -n "$HAIR_GLB" ]; then   # 髪は別の GLB から（同じモデルの髪つき版。大きさと位置を顔の GLB に合わせてから載せる）
     mkdir -p $P/raw_hair
@@ -106,6 +106,8 @@ if [ -f "$P/src/hair.glb" ]; then   # 入力の髪：頭と同じ動かし方で
 fi
 LIP_MASK=$( [ -f "$O/mouthfit/lip_mask.npy" ] && [ "${LIPS:-paint}" = paint ] && echo "$O/mouthfit/lip_mask.npy" ) \
   .venv/bin/python $T/tripo_rough.py "$O/texels.npz" "$O/skin_nolash.png" "$O/warp.npz" "$O/roughness_4k.png"
+# 靴の部品に入っている靴下のうち、ズボンの中に隠れる所を消す（ズボンが細く、靴下が足首の上で突き抜けていた）
+$B --background "$FINAL" --python $F/tools/shoe_trim.py -- "$FINAL" 2>&1 | q "^SHOE_TRIM|rror|Traceback"
 if [ -n "$HEAD_ONLY" ]; then   # 首で切った頭だけ（体・服・靴を外す）
   $B --background "$FINAL" --python $F/tools/head_only.py -- "$O/head_only.blend" 2>&1 | q "^HEAD_ONLY|rror|Traceback"
   FINAL=$O/head_only.blend
@@ -119,7 +121,8 @@ if [ "$FINISH" != 0 ]; then
     $PY $FD/finish.py $FD/ref "$P/$NAME.vrm" "$O/finish1.vrm" | q "^(BLINK|LASHES|LIP|CLOSED)|rror|Traceback"
   $PY $FD/subdivide_eyelids.py "$O/finish1.vrm" "$O/finish2.vrm" | q "rror|Traceback"
   $PY $FD/waterline.py "$O/finish2.vrm" "$P/$NAME.vrm" | q "rror|Traceback"
-  rm -f "$P/$NAME-closedlid.json" "$P/$NAME-closedlid.png"   # 閉じたまぶたの肌は VRM に入ったので、付属のビューア用の補正は使わない
+  rm -f "$P/$NAME-closedlid.png"   # 閉じたまぶたの肌は VRM に入ったので、付属のビューア用の補正は使わない
+  echo '{"inModel": true}' > "$P/$NAME-closedlid.json"   # ビューアに補正がないことを伝える（ファイルがないとビューアの読み込みが 404 になる）
 else
 # 閉じたまぶたの肌の補正（描かれたまつ毛の先を消した肌。付属のビューアが目の閉じ具合に合わせて混ぜる。VRM はこれなしで完結）
 $B --background "$O/face_only.blend" --python $PL/closed_lid_vis.py -- "$O/closedlid" 2>&1 | q "rror|Traceback"

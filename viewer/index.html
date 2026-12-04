@@ -22,6 +22,7 @@
   .row { display: grid; grid-template-columns: 96px 1fr 30px; gap: 6px; align-items: center; }
   .row span:last-child { text-align: right; color: var(--sub); font-variant-numeric: tabular-nums; }
   #light-rows .row { grid-template-columns: 70px 1fr 56px; }
+  #arkit .row { grid-template-columns: 136px 1fr 30px; font-size: 12px; }   /* the ARKit names (eyeLookDownRight) are longer than the presets' */
   #light-rows .row span:last-child { white-space: nowrap; }
   input[type=range] { width: 100%; }
   label.chk { display: block; margin: 2px 0; }
@@ -172,7 +173,7 @@ async function open(url) {
   values = {}; $('presets').innerHTML = ''; $('arkit').innerHTML = '';
   const em = vrm.expressionManager;
   for (const n of Object.keys(PRESET_LABEL)) if (em.getExpression(n)) slider($('presets'), n, PRESET_LABEL[n]);
-  for (const e of em.customExpressions ?? []) slider($('arkit'), e.expressionName, e.expressionName);
+  for (const n of Object.keys(em.customExpressionMap ?? {})) slider($('arkit'), n, n);   // three-vrm 3.x: the custom ones (ARKit 52) are in customExpressionMap
   // the closed lids' cleaned skin (NAME-closedlid.json beside the model, made by make_face.sh), always on when present
   closedLid = typeof url === 'string' && !url.startsWith('blob:') ? await createClosedLid(vrm, new URL(url, location.href).href).catch(() => null) : null;
   plainSaved = new Map(); applyLit();

@@ -12,6 +12,7 @@ export async function createClosedLid(vrm, url) {
   const res = await fetch(metaUrl, { cache: 'no-cache' });
   if (!res.ok) return null;
   const meta = await res.json();   // its image carries ?v=<when it was made>
+  if (meta.inModel) return null;   // FINISH=1: the cleaned lid is already in the VRM's own skin (make_face.sh writes this stub instead of a patch)
   const tex = await new THREE.TextureLoader().loadAsync(new URL(meta.image, new URL(metaUrl, location.href)).href);
   tex.colorSpace = THREE.SRGBColorSpace; tex.flipY = false; tex.generateMipmaps = false;
   tex.minFilter = tex.magFilter = THREE.LinearFilter;

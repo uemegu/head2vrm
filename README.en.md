@@ -66,9 +66,9 @@ Your input 3D head model (GLB) must meet the following prerequisites:
 
    ```bash
    NAME=myface
-   HEAD_GLB=/path/to/head.glb        # Head without hair (or the only GLB if no hair / combined in one GLB)
-   HAIR_GLB=/path/to/head_hair.glb   # Head with hair (only needed when supplied separately from HEAD_GLB)
-   BASE=base_asian                   # Body base: base_asian (female) or base_male (male)
+   HEAD_GLB="/path/to/head.glb"        # Head without hair (or the only GLB if no hair / combined in one GLB)
+   HAIR_GLB="/path/to/head_hair.glb"   # Head with hair (only needed when supplied separately from HEAD_GLB)
+   BASE=base_asian                     # Body base: base_asian (female) or base_male (male)
    ```
 
 3. Run the pipeline.
@@ -128,6 +128,7 @@ In lit mode the viewer also draws a pink film in the inner eye corners, a soft s
 
 - The scripts in this repository are licensed under the [MIT License](LICENSE).
 - The bundled base body data (`tools/mpfb/base_asian/` and `tools/mpfb/base_male/`) is derived from MakeHuman system assets (CC0).
+- The finishing reference (`tools/finish/ref/`: eye, eyelash, teeth, tongue and eyelid skin images, etc.) and the lip gloss data (`tools/tripo/pipeline/data/gloss_aoi.npz`) come from faces made from generated images and depict no real person. They are distributed under the same MIT License as the scripts.
 
 The following software and models are not bundled in this repository and are subject to their respective licenses:
 

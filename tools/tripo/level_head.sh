@@ -20,6 +20,11 @@ print('%.3f %.5f %.5f' % (np.mean(a), c[0], c[2]))"
 }
 read A CX CZ <<< "$(measure "$GLB" raw)"
 echo "LEVEL lean measured $A deg"
+python3 -c "import math, sys; sys.exit(0 if math.isfinite(float('$A')) else 1)" 2>/dev/null || {
+  echo "LEVEL failed: 顔の目・眉・口が見つからず、頭の傾きを測れませんでした（正面から写した画像：$C/raw_front.png）。"
+  echo "  顔に選ばれた部品が顔ではない、または顔が複数の部品に分かれている可能性があります（顔は 1 つの部品である必要があります）。"
+  echo "  上の PARTS の行で HEAD と書かれた部品が顔か確かめ、違えば face.env に HEAD_PART=<顔の部品の番号> を書いてください。"
+  exit 1; }
 LEVEL=$(python3 -c "print(-($A))") LEVEL_C=$CX,$CZ $B -b --python level_prep.py -- "$GLB" "$O" 2>&1 | grep -E "^LEVEL|rror"
 read A2 _ _ <<< "$(measure "$O/head.glb" level)"
 echo "LEVEL after: $A2 deg"
